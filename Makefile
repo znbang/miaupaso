@@ -4,7 +4,7 @@ SHELL := cmd.exe
 .PHONY: build clean
 
 build:
-	go tool mygo build -platform windows/amd64 -skip-installer
+	go tool nsgo build -target windows_x64 -installers=false
 
 clean:
-	if exist "build" rmdir /s /q "build"
+	if exist "dist" rmdir /s /q "dist"

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/tailscale/tailcat"
 	"tailscale.com/net/socks5"
@@ -237,6 +238,11 @@ func runSocksService(ctx context.Context, serverAddress, listenAddress string, r
 	server := &socks5.Server{
 		Logf: func(string, ...any) {},
 		Dialer: func(dialCtx context.Context, network, address string) (net.Conn, error) {
+			// socks5.Server gives each dial only five seconds. A WireGuard
+			// handshake can need longer after packet loss, so match the CLI's
+			// more generous dial budget instead of failing new connections.
+			dialCtx, cancel := context.WithTimeout(context.WithoutCancel(dialCtx), 15*time.Second)
+			defer cancel()
 			return dialSocksTarget(dialCtx, network, address, client, pool)
 		},
 	}

@@ -1,0 +1,15 @@
+socksHome: SOCKS5 Proxy (home)
+socksBento: SOCKS5 Proxy (bento)
+exitNode: Tailcat Exit Node
+homeListen: Listening on :1080
+bentoListen: Listening on :1081
+defaultKey: Uses the default server key
+closeHint: Close the window to keep managing services from the system tray.
+copyAddress: Copy
+statusStarting: Starting
+statusRunning: Running
+statusStopping: Stopping
+statusFailed: Failed to start
+statusStopped: Stopped
+openWindow: Open management window
+quit: Quit
