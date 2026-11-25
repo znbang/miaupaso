@@ -14,12 +14,11 @@ import (
 	"github.com/tailscale/tailcat"
 )
 
-func runExitNodeService(ctx context.Context, ready func(tailcat.Addr)) error {
-	configDir, err := os.UserConfigDir()
-	if err != nil {
-		return fmt.Errorf("讀取 Tailcat 設定目錄失敗：%w", err)
+func runExitNodeService(ctx context.Context, dataDir string, ready func(tailcat.Addr)) error {
+	if dataDir == "" {
+		return errors.New("Tailcat 設定目錄未就緒")
 	}
-	path := filepath.Join(configDir, "tailcat", "keys", "default.private.json")
+	path := filepath.Join(dataDir, "default.private.json")
 	key, err := loadOrCreateExitNodeKey(path)
 	if err != nil {
 		return err

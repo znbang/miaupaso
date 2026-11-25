@@ -18,22 +18,17 @@ import (
 	"tailscale.com/net/socks5"
 )
 
-const (
-	socksHomeServerAddress  = "tcpGFwWCDr0v2inh5zY8Sv-pxIP4Eq4XFSkPqMBGw_6ncLn1o6QmFrWCD8AYLqKKzRd4WDtvYpopntq3UhVBrQbQJyECAEGJ52W2FxWCAIZi3DQMVOjZeJ6_uMF9Pc020Kge1LEgYnzu6SZbN29GFpGQEw"
-	socksBentoServerAddress = "tcpGFwWCDwjQEbyiP3lJgx2gKFJua3Ix4zmv0I2dlEElrJpCpaKmFrWCAGv3Sn29QX0enZqxH8a44oZE21PtR7lzs0itWDDhd4KmFxWCAH2R1cQqKJQi4bEYo8VNFPtVrSlwECzb-JFKycvcRMnGFpGQEw"
-	socksHomeListen         = ":1080"
-	socksBentoListen        = ":1081"
-)
-
 type serviceRunner func(context.Context, func(tailcat.Addr)) error
 
 type serviceID string
 
 const (
-	socksService      serviceID = "socks-home"
-	socksBentoService serviceID = "socks-bento"
-	exitNodeService   serviceID = "exit-node"
+	exitNodeService serviceID = "exit-node"
 )
+
+func socksServiceID(proxyID string) serviceID {
+	return serviceID("socks-" + proxyID)
+}
 
 type servicePhase uint8
 
@@ -55,21 +50,6 @@ func (s serviceSnapshot) active() bool {
 	return s.phase == phaseStarting || s.phase == phaseRunning
 }
 
-func (s serviceSnapshot) label() string {
-	switch s.phase {
-	case phaseStarting:
-		return "啟動中"
-	case phaseRunning:
-		return "執行中"
-	case phaseStopping:
-		return "停止中"
-	case phaseFailed:
-		return "啟動失敗"
-	default:
-		return "已停止"
-	}
-}
-
 type managedService struct {
 	runner           serviceRunner
 	phase            servicePhase
@@ -81,32 +61,219 @@ type managedService struct {
 }
 
 type serviceManager struct {
-	mu       sync.Mutex
-	services map[serviceID]*managedService
-	onChange func()
+	mu           sync.Mutex
+	services     map[serviceID]*managedService
+	socksOrder   []string
+	socksConfigs map[string]socksProxyConfig
+	nextProxyID  uint64
+	dataDir      string
+	configPath   string
+	onChange     func()
 }
 
-func newServiceManager(onChange func()) *serviceManager {
-	return &serviceManager{
-		services: map[serviceID]*managedService{
-			socksService:      {runner: runSocksHomeService},
-			socksBentoService: {runner: runSocksBentoService},
-			exitNodeService:   {runner: runExitNodeService},
-		},
-		onChange: onChange,
+func newServiceManager(dataDir string, onChange func()) *serviceManager {
+	cfgPath := ""
+	cfg := defaultAppConfig()
+	if dataDir != "" {
+		cfgPath = filepath.Join(dataDir, "config.json")
+		cfg, _ = loadAppConfig(cfgPath)
 	}
+	m := &serviceManager{
+		services: map[serviceID]*managedService{
+			exitNodeService: {
+				runner: func(ctx context.Context, ready func(tailcat.Addr)) error {
+					return runExitNodeService(ctx, dataDir, ready)
+				},
+			},
+		},
+		socksConfigs: make(map[string]socksProxyConfig, len(cfg.SocksProxies)),
+		dataDir:      dataDir,
+		configPath:   cfgPath,
+		onChange:     onChange,
+	}
+	for _, proxy := range cfg.SocksProxies {
+		proxy.ID = m.allocProxyIDLocked()
+		m.socksOrder = append(m.socksOrder, proxy.ID)
+		m.socksConfigs[proxy.ID] = proxy
+		m.services[socksServiceID(proxy.ID)] = &managedService{
+			runner: m.socksRunner(proxy.ID),
+		}
+	}
+	return m
+}
+
+func (m *serviceManager) allocProxyIDLocked() string {
+	m.nextProxyID++
+	return strconv.FormatUint(m.nextProxyID, 10)
+}
+
+func (m *serviceManager) socksRunner(proxyID string) serviceRunner {
+	return func(ctx context.Context, ready func(tailcat.Addr)) error {
+		cfg, ok := m.socksConfig(proxyID)
+		if !ok {
+			return errors.New("找不到 SOCKS5 代理設定")
+		}
+		return runSocksService(ctx, m.dataDir, cfg.TargetAddr, cfg.ListenAddr, ready)
+	}
+}
+
+func (m *serviceManager) socksConfig(proxyID string) (socksProxyConfig, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cfg, ok := m.socksConfigs[proxyID]
+	return cfg, ok
+}
+
+func (m *serviceManager) socksList() []socksProxyConfig {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]socksProxyConfig, 0, len(m.socksOrder))
+	for _, id := range m.socksOrder {
+		if cfg, ok := m.socksConfigs[id]; ok {
+			out = append(out, cfg)
+		}
+	}
+	return out
+}
+
+func (m *serviceManager) socksIDs() []serviceID {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]serviceID, 0, len(m.socksOrder))
+	for _, id := range m.socksOrder {
+		out = append(out, socksServiceID(id))
+	}
+	return out
+}
+
+func (m *serviceManager) addSocks(name, listenAddr, targetAddr string) (socksProxyConfig, error) {
+	cfg, err := normalizeSocksProxyConfig(name, listenAddr, targetAddr)
+	if err != nil {
+		return socksProxyConfig{}, err
+	}
+	m.mu.Lock()
+	if m.hasDuplicateSocksNameLocked("", cfg.Name) {
+		m.mu.Unlock()
+		return socksProxyConfig{}, fmt.Errorf("代理名稱「%s」已存在", cfg.Name)
+	}
+	cfg.ID = m.allocProxyIDLocked()
+	m.socksOrder = append(m.socksOrder, cfg.ID)
+	m.socksConfigs[cfg.ID] = cfg
+	m.services[socksServiceID(cfg.ID)] = &managedService{
+		runner: m.socksRunner(cfg.ID),
+	}
+	snapshot := m.persistConfigLocked()
+	cfgPath := m.configPath
+	m.mu.Unlock()
+	if cfgPath != "" {
+		_ = saveAppConfig(cfgPath, snapshot)
+	}
+	m.changed()
+	return cfg, nil
+}
+
+func (m *serviceManager) updateSocks(proxyID, name, listenAddr, targetAddr string) error {
+	cfg, err := normalizeSocksProxyConfig(name, listenAddr, targetAddr)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	if _, ok := m.socksConfigs[proxyID]; !ok {
+		m.mu.Unlock()
+		return errors.New("找不到 SOCKS5 代理設定")
+	}
+	if m.hasDuplicateSocksNameLocked(proxyID, cfg.Name) {
+		m.mu.Unlock()
+		return fmt.Errorf("代理名稱「%s」已存在", cfg.Name)
+	}
+	sid := socksServiceID(proxyID)
+	if s := m.services[sid]; s != nil {
+		if s.phase == phaseStarting || s.phase == phaseRunning || s.phase == phaseStopping {
+			m.mu.Unlock()
+			return errors.New("請先停止服務再編輯")
+		}
+		if s.phase == phaseFailed {
+			s.phase = phaseStopped
+			s.err = ""
+		}
+	}
+	cfg.ID = proxyID
+	m.socksConfigs[proxyID] = cfg
+	snapshot := m.persistConfigLocked()
+	cfgPath := m.configPath
+	m.mu.Unlock()
+	if cfgPath != "" {
+		_ = saveAppConfig(cfgPath, snapshot)
+	}
+	m.changed()
+	return nil
+}
+
+func (m *serviceManager) deleteSocks(proxyID string) {
+	m.mu.Lock()
+	sid := socksServiceID(proxyID)
+	if s := m.services[sid]; s != nil {
+		s.generation++
+		s.restartAfterStop = false
+		if s.cancel != nil {
+			s.cancel()
+			s.cancel = nil
+		}
+		delete(m.services, sid)
+	}
+	delete(m.socksConfigs, proxyID)
+	filtered := make([]string, 0, len(m.socksOrder))
+	for _, id := range m.socksOrder {
+		if id != proxyID {
+			filtered = append(filtered, id)
+		}
+	}
+	m.socksOrder = filtered
+	snapshot := m.persistConfigLocked()
+	cfgPath := m.configPath
+	m.mu.Unlock()
+	if cfgPath != "" {
+		_ = saveAppConfig(cfgPath, snapshot)
+	}
+	m.changed()
+}
+
+func (m *serviceManager) hasDuplicateSocksNameLocked(excludeID, name string) bool {
+	for id, existing := range m.socksConfigs {
+		if id != excludeID && strings.EqualFold(existing.Name, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *serviceManager) persistConfigLocked() appConfig {
+	proxies := make([]socksProxyConfig, 0, len(m.socksOrder))
+	for _, id := range m.socksOrder {
+		if cfg, ok := m.socksConfigs[id]; ok {
+			proxies = append(proxies, cfg)
+		}
+	}
+	return appConfig{SocksProxies: proxies}
 }
 
 func (m *serviceManager) snapshot(id serviceID) serviceSnapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := m.services[id]
+	if s == nil {
+		return serviceSnapshot{}
+	}
 	return serviceSnapshot{phase: s.phase, err: s.err, address: s.address}
 }
 
 func (m *serviceManager) start(id serviceID) {
 	m.mu.Lock()
 	s := m.services[id]
+	if s == nil {
+		m.mu.Unlock()
+		return
+	}
 	if s.phase == phaseStarting || s.phase == phaseRunning {
 		m.mu.Unlock()
 		return
@@ -132,6 +299,10 @@ func (m *serviceManager) start(id serviceID) {
 func (m *serviceManager) stop(id serviceID) {
 	m.mu.Lock()
 	s := m.services[id]
+	if s == nil {
+		m.mu.Unlock()
+		return
+	}
 	s.restartAfterStop = false
 	if s.phase == phaseStarting || s.phase == phaseRunning {
 		s.phase = phaseStopping
@@ -163,7 +334,7 @@ func (m *serviceManager) run(ctx context.Context, id serviceID, generation uint6
 
 	m.mu.Lock()
 	s := m.services[id]
-	if s.generation != generation {
+	if s == nil || s.generation != generation {
 		m.mu.Unlock()
 		return
 	}
@@ -199,7 +370,7 @@ func (m *serviceManager) run(ctx context.Context, id serviceID, generation uint6
 func (m *serviceManager) ready(id serviceID, generation uint64, address tailcat.Addr) {
 	m.mu.Lock()
 	s := m.services[id]
-	if s.generation != generation || s.phase != phaseStarting {
+	if s == nil || s.generation != generation || s.phase != phaseStarting {
 		m.mu.Unlock()
 		return
 	}
@@ -215,19 +386,26 @@ func (m *serviceManager) changed() {
 	}
 }
 
-func runSocksHomeService(ctx context.Context, ready func(tailcat.Addr)) error {
-	return runSocksService(ctx, socksHomeServerAddress, socksHomeListen, ready)
-}
-
-func runSocksBentoService(ctx context.Context, ready func(tailcat.Addr)) error {
-	return runSocksService(ctx, socksBentoServerAddress, socksBentoListen, ready)
-}
-
-func runSocksService(ctx context.Context, serverAddress, listenAddress string, ready func(tailcat.Addr)) error {
-	pool := newTailcatClients()
-	client, err := pool.get(tailcat.Addr(serverAddress))
+func runSocksService(ctx context.Context, dataDir, serverAddress, listenAddress string, ready func(tailcat.Addr)) error {
+	addr, err := validateTcAddr(serverAddress)
 	if err != nil {
 		return err
+	}
+	pool := newTailcatClients(dataDir)
+	client, err := pool.get(addr)
+	if err != nil {
+		return err
+	}
+	stopPing := context.AfterFunc(ctx, func() { pool.closeAll() })
+	_, pingErr := client.Ping(ctx)
+	stopPing()
+	if ctx.Err() != nil {
+		pool.closeAll()
+		return nil
+	}
+	if pingErr != nil {
+		pool.closeAll()
+		return fmt.Errorf("無法連線至 tc-addr：%w", pingErr)
 	}
 	listener, err := net.Listen("tcp", listenAddress)
 	if err != nil {
@@ -339,12 +517,16 @@ func classifySocksTarget(ctx context.Context, address string) (socksTarget, erro
 
 type tailcatClients struct {
 	mu      sync.Mutex
+	dataDir string
 	clients map[tailcat.Addr]*tailcat.Client
 	closed  bool
 }
 
-func newTailcatClients() *tailcatClients {
-	return &tailcatClients{clients: make(map[tailcat.Addr]*tailcat.Client)}
+func newTailcatClients(dataDir string) *tailcatClients {
+	return &tailcatClients{
+		dataDir: dataDir,
+		clients: make(map[tailcat.Addr]*tailcat.Client),
+	}
 }
 
 func (p *tailcatClients) get(address tailcat.Addr) (*tailcat.Client, error) {
@@ -358,7 +540,7 @@ func (p *tailcatClients) get(address tailcat.Addr) (*tailcat.Client, error) {
 	}
 	client := tailcat.NewClient(address)
 	client.Logf = func(string, ...any) {}
-	key, err := loadTailcatClientKey()
+	key, err := loadTailcatClientKey(p.dataDir)
 	if err != nil {
 		return nil, err
 	}
@@ -383,12 +565,11 @@ func (p *tailcatClients) closeAll() {
 	}
 }
 
-func loadTailcatClientKey() (*tailcat.PrivateKey, error) {
-	configDir, err := os.UserConfigDir()
-	if err != nil {
-		return nil, fmt.Errorf("讀取 Tailcat 設定目錄失敗：%w", err)
+func loadTailcatClientKey(dataDir string) (*tailcat.PrivateKey, error) {
+	if dataDir == "" {
+		return nil, nil
 	}
-	path := filepath.Join(configDir, "tailcat", "keys", "client-default.private.json")
+	path := filepath.Join(dataDir, "client-default.private.json")
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
