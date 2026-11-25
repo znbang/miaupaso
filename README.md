@@ -2,6 +2,16 @@
 
 A lightweight desktop and system tray manager for [Tailcat](https://github.com/tailscale/tailcat) Exit Nodes and SOCKS5 proxies, built with Go and [NSGo](https://github.com/nsgo-dev/nsgo).
 
+## Install (Windows)
+
+Using [Scoop](https://scoop.sh):
+
+```sh
+scoop install https://github.com/znbang/miaupaso/releases/latest/download/miaupaso.json
+```
+
+Or download the zip archive from [GitHub Releases](https://github.com/znbang/miaupaso/releases/latest).
+
 ## Features
 
 - **Tailcat Exit Node**
