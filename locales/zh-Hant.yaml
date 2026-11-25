@@ -2,23 +2,34 @@ runningSummary: "{running} / {total} 執行中"
 startAll: 全部啟動
 stopAll: 全部停止
 socksSection: SOCKS5 代理
-socksHomeName: home
-socksBentoName: bento
-socksHome: SOCKS5 代理（home）
-socksBento: SOCKS5 代理（bento）
+addProxy: 新增
+newProxy: 新增 SOCKS5 代理
+editProxy: 編輯 SOCKS5 代理
+deleteProxy: 刪除
+deleteProxyTitle: 刪除 SOCKS5 代理
+deleteProxyConfirm: "確定要刪除「{name}」（{addr}）嗎？"
+proxyName: 名稱
+proxyNamePlaceholder: 例如 home
+listenAddr: 監聽位址
+listenPort: 監聽連接埠
+listenPortPlaceholder: 例如 1080
+tcAddrLabel: Exit Node tc-addr
+save: 儲存
+cancel: 取消
+emptyProxiesHint: 尚未設定 SOCKS5 代理，點擊「新增」建立。
 exitNode: Tailcat Exit Node
-homeListen: 監聽位址：:1080
-bentoListen: 監聽位址：:1081
-defaultKey: 使用 default 伺服器金鑰
+selfKey: 使用 miaupaso 自建金鑰
 closeHint: 關閉視窗後可從系統匣繼續管理。
 copyAddress: 複製
-copiedAddress: 已複製
+tcAddrPlaceholder: 輸入 tc-addr
+tcAddrInvalid: tc-addr 格式無效
 statusStarting: 啟動中
 statusRunning: 執行中
 statusStopping: 停止中
 statusFailed: 啟動失敗
 statusStopped: 已停止
 openWindow: 開啟管理視窗
+openConfigDir: 開啟設定目錄
 quit: 結束程式
 
 github.com/nsgo-dev/nsgo/desktop/locales:

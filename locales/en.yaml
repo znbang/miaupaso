@@ -2,21 +2,32 @@ runningSummary: "{running} of {total} running"
 startAll: Start All
 stopAll: Stop All
 socksSection: SOCKS5 Proxies
-socksHomeName: home
-socksBentoName: bento
-socksHome: SOCKS5 Proxy (home)
-socksBento: SOCKS5 Proxy (bento)
+addProxy: Add
+newProxy: New SOCKS5 Proxy
+editProxy: Edit SOCKS5 Proxy
+deleteProxy: Delete
+deleteProxyTitle: Delete SOCKS5 Proxy
+deleteProxyConfirm: "Are you sure you want to delete \"{name}\" ({addr})?"
+proxyName: Name
+proxyNamePlaceholder: e.g. home
+listenAddr: Listen Address
+listenPort: Listen Port
+listenPortPlaceholder: e.g. 1080
+tcAddrLabel: Exit Node tc-addr
+save: Save
+cancel: Cancel
+emptyProxiesHint: No SOCKS5 proxies configured. Click "Add" to create one.
 exitNode: Tailcat Exit Node
-homeListen: Listening on :1080
-bentoListen: Listening on :1081
-defaultKey: Uses the default server key
+selfKey: Uses miaupaso local key
 closeHint: Close the window to keep managing services from the system tray.
 copyAddress: Copy
-copiedAddress: Copied
+tcAddrPlaceholder: Enter tc-addr
+tcAddrInvalid: Invalid tc-addr format
 statusStarting: Starting
 statusRunning: Running
 statusStopping: Stopping
 statusFailed: Failed to start
 statusStopped: Stopped
 openWindow: Open management window
+openConfigDir: Open Config Folder
 quit: Quit

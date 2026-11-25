@@ -218,7 +218,8 @@ func For(cx *core.Scope) Messages {
 // its method, for the TSX declarations of the messages
 // (tsx.RegisterMessages).
 var Parameters = map[string][]string{
-	"RunningSummary": {"running", "total"},
+	"RunningSummary":     {"running", "total"},
+	"DeleteProxyConfirm": {"name", "addr"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -226,8 +227,9 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts          map[string]string
-	RunningSummary func(running string, total string) string
+	Texts              map[string]string
+	RunningSummary     func(running string, total string) string
+	DeleteProxyConfirm func(name string, addr string) string
 }
 
 var supplied = map[string]Translation{}
@@ -237,23 +239,33 @@ const (
 	textStartAll = iota
 	textStopAll
 	textSocksSection
-	textSocksHomeName
-	textSocksBentoName
-	textSocksHome
-	textSocksBento
+	textAddProxy
+	textNewProxy
+	textEditProxy
+	textDeleteProxy
+	textDeleteProxyTitle
+	textProxyName
+	textProxyNamePlaceholder
+	textListenAddr
+	textListenPort
+	textListenPortPlaceholder
+	textTcAddrLabel
+	textSave
+	textCancel
+	textEmptyProxiesHint
 	textExitNode
-	textHomeListen
-	textBentoListen
-	textDefaultKey
+	textSelfKey
 	textCloseHint
 	textCopyAddress
-	textCopiedAddress
+	textTcAddrPlaceholder
+	textTcAddrInvalid
 	textStatusStarting
 	textStatusRunning
 	textStatusStopping
 	textStatusFailed
 	textStatusStopped
 	textOpenWindow
+	textOpenConfigDir
 	textQuit
 	numTexts
 )
@@ -264,23 +276,33 @@ var keyOfText = [numTexts]string{
 	"startAll",
 	"stopAll",
 	"socksSection",
-	"socksHomeName",
-	"socksBentoName",
-	"socksHome",
-	"socksBento",
+	"addProxy",
+	"newProxy",
+	"editProxy",
+	"deleteProxy",
+	"deleteProxyTitle",
+	"proxyName",
+	"proxyNamePlaceholder",
+	"listenAddr",
+	"listenPort",
+	"listenPortPlaceholder",
+	"tcAddrLabel",
+	"save",
+	"cancel",
+	"emptyProxiesHint",
 	"exitNode",
-	"homeListen",
-	"bentoListen",
-	"defaultKey",
+	"selfKey",
 	"closeHint",
 	"copyAddress",
-	"copiedAddress",
+	"tcAddrPlaceholder",
+	"tcAddrInvalid",
 	"statusStarting",
 	"statusRunning",
 	"statusStopping",
 	"statusFailed",
 	"statusStopped",
 	"openWindow",
+	"openConfigDir",
 	"quit",
 }
 
@@ -289,45 +311,65 @@ var textsEn = i18n.NewTexts(""+
 	"Start All"+
 	"Stop All"+
 	"SOCKS5 Proxies"+
-	"home"+
-	"bento"+
-	"SOCKS5 Proxy (home)"+
-	"SOCKS5 Proxy (bento)"+
+	"Add"+
+	"New SOCKS5 Proxy"+
+	"Edit SOCKS5 Proxy"+
+	"Delete"+
+	"Delete SOCKS5 Proxy"+
+	"Name"+
+	"e.g. home"+
+	"Listen Address"+
+	"Listen Port"+
+	"e.g. 1080"+
+	"Exit Node tc-addr"+
+	"Save"+
+	"Cancel"+
+	"No SOCKS5 proxies configured. Click \"Add\" to create one."+
 	"Tailcat Exit Node"+
-	"Listening on :1080"+
-	"Listening on :1081"+
-	"Uses the default server key"+
+	"Uses miaupaso local key"+
 	"Close the window to keep managing services from the system tray."+
 	"Copy"+
-	"Copied"+
+	"Enter tc-addr"+
+	"Invalid tc-addr format"+
 	"Starting"+
 	"Running"+
 	"Stopping"+
 	"Failed to start"+
 	"Stopped"+
 	"Open management window"+
+	"Open Config Folder"+
 	"Quit",
 	[]uint16{
 		9,
 		8,
 		14,
-		4,
-		5,
-		19,
-		20,
+		3,
+		16,
 		17,
-		18,
-		18,
-		27,
-		64,
+		6,
+		19,
+		4,
+		9,
+		14,
+		11,
+		9,
+		17,
 		4,
 		6,
+		56,
+		17,
+		23,
+		64,
+		4,
+		13,
+		22,
 		8,
 		7,
 		8,
 		15,
 		7,
 		22,
+		18,
 		4,
 	})
 
@@ -336,44 +378,64 @@ var textsZhHant = i18n.NewTexts(""+
 	"全部啟動"+
 	"全部停止"+
 	"SOCKS5 代理"+
-	"home"+
-	"bento"+
-	"SOCKS5 代理（home）"+
-	"SOCKS5 代理（bento）"+
+	"新增"+
+	"新增 SOCKS5 代理"+
+	"編輯 SOCKS5 代理"+
+	"刪除"+
+	"刪除 SOCKS5 代理"+
+	"名稱"+
+	"例如 home"+
+	"監聽位址"+
+	"監聽連接埠"+
+	"例如 1080"+
+	"Exit Node tc-addr"+
+	"儲存"+
+	"取消"+
+	"尚未設定 SOCKS5 代理，點擊「新增」建立。"+
 	"Tailcat Exit Node"+
-	"監聽位址：:1080"+
-	"監聽位址：:1081"+
-	"使用 default 伺服器金鑰"+
+	"使用 miaupaso 自建金鑰"+
 	"關閉視窗後可從系統匣繼續管理。"+
 	"複製"+
-	"已複製"+
+	"輸入 tc-addr"+
+	"tc-addr 格式無效"+
 	"啟動中"+
 	"執行中"+
 	"停止中"+
 	"啟動失敗"+
 	"已停止"+
 	"開啟管理視窗"+
+	"開啟設定目錄"+
 	"結束程式",
 	[]uint16{
 		12,
 		12,
 		13,
-		4,
-		5,
-		23,
-		24,
+		6,
+		20,
+		20,
+		6,
+		20,
+		6,
+		11,
+		12,
+		15,
+		11,
 		17,
-		20,
-		20,
-		30,
+		6,
+		6,
+		56,
+		17,
+		28,
 		45,
 		6,
-		9,
+		14,
+		20,
 		9,
 		9,
 		9,
 		12,
 		9,
+		18,
 		18,
 		12,
 	})
@@ -435,6 +497,9 @@ func Supply(lang string, t Translation) {
 	if t.RunningSummary != nil {
 		s.RunningSummary = t.RunningSummary
 	}
+	if t.DeleteProxyConfirm != nil {
+		s.DeleteProxyConfirm = t.DeleteProxyConfirm
+	}
 	supplied[lang] = s
 	Catalog.Add(lang)
 }
@@ -493,33 +558,127 @@ func SocksSection(cx *core.Scope) string { return For(cx).SocksSection() }
 // SocksSection is the package's SocksSection in the language of msgs.
 func (msgs Messages) SocksSection() string { return msgs.text(textSocksSection) }
 
-// SocksHomeName says "home"
+// AddProxy says "Add"
 // in the language the app shows under cx.
-func SocksHomeName(cx *core.Scope) string { return For(cx).SocksHomeName() }
+func AddProxy(cx *core.Scope) string { return For(cx).AddProxy() }
 
-// SocksHomeName is the package's SocksHomeName in the language of msgs.
-func (msgs Messages) SocksHomeName() string { return msgs.text(textSocksHomeName) }
+// AddProxy is the package's AddProxy in the language of msgs.
+func (msgs Messages) AddProxy() string { return msgs.text(textAddProxy) }
 
-// SocksBentoName says "bento"
+// NewProxy says "New SOCKS5 Proxy"
 // in the language the app shows under cx.
-func SocksBentoName(cx *core.Scope) string { return For(cx).SocksBentoName() }
+func NewProxy(cx *core.Scope) string { return For(cx).NewProxy() }
 
-// SocksBentoName is the package's SocksBentoName in the language of msgs.
-func (msgs Messages) SocksBentoName() string { return msgs.text(textSocksBentoName) }
+// NewProxy is the package's NewProxy in the language of msgs.
+func (msgs Messages) NewProxy() string { return msgs.text(textNewProxy) }
 
-// SocksHome says "SOCKS5 Proxy (home)"
+// EditProxy says "Edit SOCKS5 Proxy"
 // in the language the app shows under cx.
-func SocksHome(cx *core.Scope) string { return For(cx).SocksHome() }
+func EditProxy(cx *core.Scope) string { return For(cx).EditProxy() }
 
-// SocksHome is the package's SocksHome in the language of msgs.
-func (msgs Messages) SocksHome() string { return msgs.text(textSocksHome) }
+// EditProxy is the package's EditProxy in the language of msgs.
+func (msgs Messages) EditProxy() string { return msgs.text(textEditProxy) }
 
-// SocksBento says "SOCKS5 Proxy (bento)"
+// DeleteProxy says "Delete"
 // in the language the app shows under cx.
-func SocksBento(cx *core.Scope) string { return For(cx).SocksBento() }
+func DeleteProxy(cx *core.Scope) string { return For(cx).DeleteProxy() }
 
-// SocksBento is the package's SocksBento in the language of msgs.
-func (msgs Messages) SocksBento() string { return msgs.text(textSocksBento) }
+// DeleteProxy is the package's DeleteProxy in the language of msgs.
+func (msgs Messages) DeleteProxy() string { return msgs.text(textDeleteProxy) }
+
+// DeleteProxyTitle says "Delete SOCKS5 Proxy"
+// in the language the app shows under cx.
+func DeleteProxyTitle(cx *core.Scope) string { return For(cx).DeleteProxyTitle() }
+
+// DeleteProxyTitle is the package's DeleteProxyTitle in the language of msgs.
+func (msgs Messages) DeleteProxyTitle() string { return msgs.text(textDeleteProxyTitle) }
+
+// DeleteProxyConfirm says "Are you sure you want to delete \"{name}\" ({addr})?"
+// in the language the app shows under cx.
+func DeleteProxyConfirm(cx *core.Scope, name string, addr string) string {
+	return For(cx).DeleteProxyConfirm(name, addr)
+}
+
+// DeleteProxyConfirm is the package's DeleteProxyConfirm in the language of msgs.
+func (msgs Messages) DeleteProxyConfirm(name string, addr string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DeleteProxyConfirm(name, addr))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DeleteProxyConfirm; f != nil {
+			return f(name, addr)
+		}
+		switch lang {
+		case "", "en":
+			return "Are you sure you want to delete \"" + msgs.arg(name) + "\" (" + msgs.arg(addr) + ")?"
+		case "zh-Hant":
+			return "確定要刪除「" + name + "」（" + addr + "）嗎？"
+		}
+	}
+}
+
+// ProxyName says "Name"
+// in the language the app shows under cx.
+func ProxyName(cx *core.Scope) string { return For(cx).ProxyName() }
+
+// ProxyName is the package's ProxyName in the language of msgs.
+func (msgs Messages) ProxyName() string { return msgs.text(textProxyName) }
+
+// ProxyNamePlaceholder says "e.g. home"
+// in the language the app shows under cx.
+func ProxyNamePlaceholder(cx *core.Scope) string { return For(cx).ProxyNamePlaceholder() }
+
+// ProxyNamePlaceholder is the package's ProxyNamePlaceholder in the language of msgs.
+func (msgs Messages) ProxyNamePlaceholder() string { return msgs.text(textProxyNamePlaceholder) }
+
+// ListenAddr says "Listen Address"
+// in the language the app shows under cx.
+func ListenAddr(cx *core.Scope) string { return For(cx).ListenAddr() }
+
+// ListenAddr is the package's ListenAddr in the language of msgs.
+func (msgs Messages) ListenAddr() string { return msgs.text(textListenAddr) }
+
+// ListenPort says "Listen Port"
+// in the language the app shows under cx.
+func ListenPort(cx *core.Scope) string { return For(cx).ListenPort() }
+
+// ListenPort is the package's ListenPort in the language of msgs.
+func (msgs Messages) ListenPort() string { return msgs.text(textListenPort) }
+
+// ListenPortPlaceholder says "e.g. 1080"
+// in the language the app shows under cx.
+func ListenPortPlaceholder(cx *core.Scope) string { return For(cx).ListenPortPlaceholder() }
+
+// ListenPortPlaceholder is the package's ListenPortPlaceholder in the language of msgs.
+func (msgs Messages) ListenPortPlaceholder() string { return msgs.text(textListenPortPlaceholder) }
+
+// TcAddrLabel says "Exit Node tc-addr"
+// in the language the app shows under cx.
+func TcAddrLabel(cx *core.Scope) string { return For(cx).TcAddrLabel() }
+
+// TcAddrLabel is the package's TcAddrLabel in the language of msgs.
+func (msgs Messages) TcAddrLabel() string { return msgs.text(textTcAddrLabel) }
+
+// Save says "Save"
+// in the language the app shows under cx.
+func Save(cx *core.Scope) string { return For(cx).Save() }
+
+// Save is the package's Save in the language of msgs.
+func (msgs Messages) Save() string { return msgs.text(textSave) }
+
+// Cancel says "Cancel"
+// in the language the app shows under cx.
+func Cancel(cx *core.Scope) string { return For(cx).Cancel() }
+
+// Cancel is the package's Cancel in the language of msgs.
+func (msgs Messages) Cancel() string { return msgs.text(textCancel) }
+
+// EmptyProxiesHint says "No SOCKS5 proxies configured. Click \"Add\" to create one."
+// in the language the app shows under cx.
+func EmptyProxiesHint(cx *core.Scope) string { return For(cx).EmptyProxiesHint() }
+
+// EmptyProxiesHint is the package's EmptyProxiesHint in the language of msgs.
+func (msgs Messages) EmptyProxiesHint() string { return msgs.text(textEmptyProxiesHint) }
 
 // ExitNode says "Tailcat Exit Node"
 // in the language the app shows under cx.
@@ -528,26 +687,12 @@ func ExitNode(cx *core.Scope) string { return For(cx).ExitNode() }
 // ExitNode is the package's ExitNode in the language of msgs.
 func (msgs Messages) ExitNode() string { return msgs.text(textExitNode) }
 
-// HomeListen says "Listening on :1080"
+// SelfKey says "Uses miaupaso local key"
 // in the language the app shows under cx.
-func HomeListen(cx *core.Scope) string { return For(cx).HomeListen() }
+func SelfKey(cx *core.Scope) string { return For(cx).SelfKey() }
 
-// HomeListen is the package's HomeListen in the language of msgs.
-func (msgs Messages) HomeListen() string { return msgs.text(textHomeListen) }
-
-// BentoListen says "Listening on :1081"
-// in the language the app shows under cx.
-func BentoListen(cx *core.Scope) string { return For(cx).BentoListen() }
-
-// BentoListen is the package's BentoListen in the language of msgs.
-func (msgs Messages) BentoListen() string { return msgs.text(textBentoListen) }
-
-// DefaultKey says "Uses the default server key"
-// in the language the app shows under cx.
-func DefaultKey(cx *core.Scope) string { return For(cx).DefaultKey() }
-
-// DefaultKey is the package's DefaultKey in the language of msgs.
-func (msgs Messages) DefaultKey() string { return msgs.text(textDefaultKey) }
+// SelfKey is the package's SelfKey in the language of msgs.
+func (msgs Messages) SelfKey() string { return msgs.text(textSelfKey) }
 
 // CloseHint says "Close the window to keep managing services from the system tray."
 // in the language the app shows under cx.
@@ -563,12 +708,19 @@ func CopyAddress(cx *core.Scope) string { return For(cx).CopyAddress() }
 // CopyAddress is the package's CopyAddress in the language of msgs.
 func (msgs Messages) CopyAddress() string { return msgs.text(textCopyAddress) }
 
-// CopiedAddress says "Copied"
+// TcAddrPlaceholder says "Enter tc-addr"
 // in the language the app shows under cx.
-func CopiedAddress(cx *core.Scope) string { return For(cx).CopiedAddress() }
+func TcAddrPlaceholder(cx *core.Scope) string { return For(cx).TcAddrPlaceholder() }
 
-// CopiedAddress is the package's CopiedAddress in the language of msgs.
-func (msgs Messages) CopiedAddress() string { return msgs.text(textCopiedAddress) }
+// TcAddrPlaceholder is the package's TcAddrPlaceholder in the language of msgs.
+func (msgs Messages) TcAddrPlaceholder() string { return msgs.text(textTcAddrPlaceholder) }
+
+// TcAddrInvalid says "Invalid tc-addr format"
+// in the language the app shows under cx.
+func TcAddrInvalid(cx *core.Scope) string { return For(cx).TcAddrInvalid() }
+
+// TcAddrInvalid is the package's TcAddrInvalid in the language of msgs.
+func (msgs Messages) TcAddrInvalid() string { return msgs.text(textTcAddrInvalid) }
 
 // StatusStarting says "Starting"
 // in the language the app shows under cx.
@@ -611,6 +763,13 @@ func OpenWindow(cx *core.Scope) string { return For(cx).OpenWindow() }
 
 // OpenWindow is the package's OpenWindow in the language of msgs.
 func (msgs Messages) OpenWindow() string { return msgs.text(textOpenWindow) }
+
+// OpenConfigDir says "Open Config Folder"
+// in the language the app shows under cx.
+func OpenConfigDir(cx *core.Scope) string { return For(cx).OpenConfigDir() }
+
+// OpenConfigDir is the package's OpenConfigDir in the language of msgs.
+func (msgs Messages) OpenConfigDir() string { return msgs.text(textOpenConfigDir) }
 
 // Quit says "Quit"
 // in the language the app shows under cx.
