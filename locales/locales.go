@@ -1,2 +1,2 @@
-// Package locales contains mytailcat's translated interface text.
+// Package locales contains miaupaso's translated interface text.
 package locales
