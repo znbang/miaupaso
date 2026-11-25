@@ -1,3 +1,9 @@
+runningSummary: "{running} / {total} 執行中"
+startAll: 全部啟動
+stopAll: 全部停止
+socksSection: SOCKS5 代理
+socksHomeName: home
+socksBentoName: bento
 socksHome: SOCKS5 代理（home）
 socksBento: SOCKS5 代理（bento）
 exitNode: Tailcat Exit Node
@@ -6,6 +12,7 @@ bentoListen: 監聽位址：:1081
 defaultKey: 使用 default 伺服器金鑰
 closeHint: 關閉視窗後可從系統匣繼續管理。
 copyAddress: 複製
+copiedAddress: 已複製
 statusStarting: 啟動中
 statusRunning: 執行中
 statusStopping: 停止中
@@ -134,3 +141,6 @@ github.com/nsgo-dev/nsgo/base/textview/locales:
   alertImportant: 重要
   alertWarning: 警告
   alertCaution: 注意
+
+github.com/nsgo-dev/nsgo/mobile/locales:
+  tabBadgeNew: 有新內容

@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	desktoplocales "github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/i18n"
+	mobilelocales "github.com/nsgo-dev/nsgo/mobile/locales"
 	updaterlocales "github.com/nsgo-dev/nsgo/updater/locales"
 	"time"
 )
@@ -161,6 +162,11 @@ func init() {
 			return "將 " + app + " 拖曳到上方清單以允許「" + permission + "」。"
 		},
 	})
+	mobilelocales.Supply("zh-Hant", mobilelocales.Translation{
+		Texts: map[string]string{
+			"tabBadgeNew": "有新內容",
+		},
+	})
 	updaterlocales.Supply("zh-Hant", updaterlocales.Translation{
 		Texts: map[string]string{
 			"update":             "更新",
@@ -211,21 +217,29 @@ func For(cx *core.Scope) Messages {
 // Parameters names the parameters of each message that has some, by
 // its method, for the TSX declarations of the messages
 // (tsx.RegisterMessages).
-var Parameters = map[string][]string{}
+var Parameters = map[string][]string{
+	"RunningSummary": {"running", "total"},
+}
 
 // Translation is a language's messages another package supplies:
 // those without arguments in Texts, by key, and a function for each
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts map[string]string
+	Texts          map[string]string
+	RunningSummary func(running string, total string) string
 }
 
 var supplied = map[string]Translation{}
 
 // The indexes of the messages without arguments in the tables.
 const (
-	textSocksHome = iota
+	textStartAll = iota
+	textStopAll
+	textSocksSection
+	textSocksHomeName
+	textSocksBentoName
+	textSocksHome
 	textSocksBento
 	textExitNode
 	textHomeListen
@@ -233,6 +247,7 @@ const (
 	textDefaultKey
 	textCloseHint
 	textCopyAddress
+	textCopiedAddress
 	textStatusStarting
 	textStatusRunning
 	textStatusStopping
@@ -246,6 +261,11 @@ const (
 // keyOfText is the key of the message without arguments at each
 // index, by which Supply reads a Translation's Texts.
 var keyOfText = [numTexts]string{
+	"startAll",
+	"stopAll",
+	"socksSection",
+	"socksHomeName",
+	"socksBentoName",
 	"socksHome",
 	"socksBento",
 	"exitNode",
@@ -254,6 +274,7 @@ var keyOfText = [numTexts]string{
 	"defaultKey",
 	"closeHint",
 	"copyAddress",
+	"copiedAddress",
 	"statusStarting",
 	"statusRunning",
 	"statusStopping",
@@ -265,6 +286,11 @@ var keyOfText = [numTexts]string{
 
 // textsEn are the messages without arguments in en.
 var textsEn = i18n.NewTexts(""+
+	"Start All"+
+	"Stop All"+
+	"SOCKS5 Proxies"+
+	"home"+
+	"bento"+
 	"SOCKS5 Proxy (home)"+
 	"SOCKS5 Proxy (bento)"+
 	"Tailcat Exit Node"+
@@ -273,6 +299,7 @@ var textsEn = i18n.NewTexts(""+
 	"Uses the default server key"+
 	"Close the window to keep managing services from the system tray."+
 	"Copy"+
+	"Copied"+
 	"Starting"+
 	"Running"+
 	"Stopping"+
@@ -281,6 +308,11 @@ var textsEn = i18n.NewTexts(""+
 	"Open management window"+
 	"Quit",
 	[]uint16{
+		9,
+		8,
+		14,
+		4,
+		5,
 		19,
 		20,
 		17,
@@ -289,6 +321,7 @@ var textsEn = i18n.NewTexts(""+
 		27,
 		64,
 		4,
+		6,
 		8,
 		7,
 		8,
@@ -300,6 +333,11 @@ var textsEn = i18n.NewTexts(""+
 
 // textsZhHant are the messages without arguments in zh-Hant.
 var textsZhHant = i18n.NewTexts(""+
+	"全部啟動"+
+	"全部停止"+
+	"SOCKS5 代理"+
+	"home"+
+	"bento"+
 	"SOCKS5 代理（home）"+
 	"SOCKS5 代理（bento）"+
 	"Tailcat Exit Node"+
@@ -308,6 +346,7 @@ var textsZhHant = i18n.NewTexts(""+
 	"使用 default 伺服器金鑰"+
 	"關閉視窗後可從系統匣繼續管理。"+
 	"複製"+
+	"已複製"+
 	"啟動中"+
 	"執行中"+
 	"停止中"+
@@ -316,6 +355,11 @@ var textsZhHant = i18n.NewTexts(""+
 	"開啟管理視窗"+
 	"結束程式",
 	[]uint16{
+		12,
+		12,
+		13,
+		4,
+		5,
 		23,
 		24,
 		17,
@@ -324,6 +368,7 @@ var textsZhHant = i18n.NewTexts(""+
 		30,
 		45,
 		6,
+		9,
 		9,
 		9,
 		9,
@@ -386,8 +431,81 @@ func Supply(lang string, t Translation) {
 			}
 		}
 	}
+	s := supplied[lang]
+	if t.RunningSummary != nil {
+		s.RunningSummary = t.RunningSummary
+	}
+	supplied[lang] = s
 	Catalog.Add(lang)
 }
+
+// arg is what an argument wrote, marked in the source's message for a
+// pseudo locale.
+func (msgs Messages) arg(s string) string {
+	if msgs.mark {
+		return i18n.Arg(s)
+	}
+	return s
+}
+
+// RunningSummary says "{running} of {total} running"
+// in the language the app shows under cx.
+func RunningSummary(cx *core.Scope, running string, total string) string {
+	return For(cx).RunningSummary(running, total)
+}
+
+// RunningSummary is the package's RunningSummary in the language of msgs.
+func (msgs Messages) RunningSummary(running string, total string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RunningSummary(running, total))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RunningSummary; f != nil {
+			return f(running, total)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(running) + " of " + msgs.arg(total) + " running"
+		case "zh-Hant":
+			return running + " / " + total + " 執行中"
+		}
+	}
+}
+
+// StartAll says "Start All"
+// in the language the app shows under cx.
+func StartAll(cx *core.Scope) string { return For(cx).StartAll() }
+
+// StartAll is the package's StartAll in the language of msgs.
+func (msgs Messages) StartAll() string { return msgs.text(textStartAll) }
+
+// StopAll says "Stop All"
+// in the language the app shows under cx.
+func StopAll(cx *core.Scope) string { return For(cx).StopAll() }
+
+// StopAll is the package's StopAll in the language of msgs.
+func (msgs Messages) StopAll() string { return msgs.text(textStopAll) }
+
+// SocksSection says "SOCKS5 Proxies"
+// in the language the app shows under cx.
+func SocksSection(cx *core.Scope) string { return For(cx).SocksSection() }
+
+// SocksSection is the package's SocksSection in the language of msgs.
+func (msgs Messages) SocksSection() string { return msgs.text(textSocksSection) }
+
+// SocksHomeName says "home"
+// in the language the app shows under cx.
+func SocksHomeName(cx *core.Scope) string { return For(cx).SocksHomeName() }
+
+// SocksHomeName is the package's SocksHomeName in the language of msgs.
+func (msgs Messages) SocksHomeName() string { return msgs.text(textSocksHomeName) }
+
+// SocksBentoName says "bento"
+// in the language the app shows under cx.
+func SocksBentoName(cx *core.Scope) string { return For(cx).SocksBentoName() }
+
+// SocksBentoName is the package's SocksBentoName in the language of msgs.
+func (msgs Messages) SocksBentoName() string { return msgs.text(textSocksBentoName) }
 
 // SocksHome says "SOCKS5 Proxy (home)"
 // in the language the app shows under cx.
@@ -444,6 +562,13 @@ func CopyAddress(cx *core.Scope) string { return For(cx).CopyAddress() }
 
 // CopyAddress is the package's CopyAddress in the language of msgs.
 func (msgs Messages) CopyAddress() string { return msgs.text(textCopyAddress) }
+
+// CopiedAddress says "Copied"
+// in the language the app shows under cx.
+func CopiedAddress(cx *core.Scope) string { return For(cx).CopiedAddress() }
+
+// CopiedAddress is the package's CopiedAddress in the language of msgs.
+func (msgs Messages) CopiedAddress() string { return msgs.text(textCopiedAddress) }
 
 // StatusStarting says "Starting"
 // in the language the app shows under cx.
