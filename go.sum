@@ -188,8 +188,8 @@ github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 h1:C3w9PqII01/Oq
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822/go.mod h1:+n7T8mK8HuQTcFwEeznm/DIxMOiR9yIdICNftLE1DvQ=
 github.com/nsgo-dev/goja v0.1.0-nsgo.2.0.20261122032045-fee2b34506fc h1:+NcUDZPrD+8zq8k122Notw/PwWQ6sDvDkfnH6EY34L0=
 github.com/nsgo-dev/goja v0.1.0-nsgo.2.0.20261122032045-fee2b34506fc/go.mod h1:a8RchL/4Hq7YGP5XrWPTMOEFFyo2J6qe8GLHZQNRxxo=
-github.com/nsgo-dev/nsgo v0.3.0 h1:M0lmLfcxBH1dCHQ58OdZdfDBB2TEZb38o5c7DLfHR/M=
-github.com/nsgo-dev/nsgo v0.3.0/go.mod h1:yq5N7g6RvTe7zSdb3TCFR2tOYur8IYFTASvy3pJGJr4=
+github.com/nsgo-dev/nsgo v0.3.4 h1:CvtM0nAeWBBDh0zy6ygTCuHXDJhR+v2fHU73Zl0e8wE=
+github.com/nsgo-dev/nsgo v0.3.4/go.mod h1:yq5N7g6RvTe7zSdb3TCFR2tOYur8IYFTASvy3pJGJr4=
 github.com/pierrec/lz4/v4 v4.1.26 h1:GrpZw1gZttORinvzBdXPUXATeqlJjqUG/D87TKMnhjY=
 github.com/pierrec/lz4/v4 v4.1.26/go.mod h1:EoQMVJgeeEOMsCqCzqFm2O0cJvljX2nGZjcRIPL34O4=
 github.com/pires/go-proxyproto v0.15.0 h1:dTshmNbFm/D+0+sbrxUuddPOZ5Y0B7c5NhtsBkm6LqI=

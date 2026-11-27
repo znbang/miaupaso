@@ -5,7 +5,7 @@ go 1.27.4
 tool github.com/nsgo-dev/nsgo/cmd/nsgo
 
 require (
-	github.com/nsgo-dev/nsgo v0.3.0
+	github.com/nsgo-dev/nsgo v0.3.4
 	github.com/tailscale/tailcat v0.8.0
 	tailscale.com v1.106.1
 )
