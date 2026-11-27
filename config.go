@@ -53,7 +53,8 @@ func loadAppConfig(path string) (appConfig, error) {
 }
 
 func saveAppConfig(path string, cfg appConfig) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	if cfg.SocksProxies == nil {
@@ -64,7 +65,37 @@ func saveAppConfig(path string, cfg appConfig) error {
 		return err
 	}
 	data = append(data, '\n')
-	return os.WriteFile(path, data, 0o600)
+
+	tmp, err := os.CreateTemp(dir, ".config-*.json.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = tmp.Close()
+			_ = os.Remove(tmpName)
+		}
+	}()
+
+	if _, err := tmp.Write(data); err != nil {
+		return err
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 func normalizeSocksProxyConfig(name, listenAddr, targetAddr string) (socksProxyConfig, error) {
@@ -112,9 +143,9 @@ func splitListenAddr(listenAddr string) (hostMode, port string) {
 		return "localhost", ""
 	}
 	switch strings.ToLower(host) {
-	case "", "0.0.0.0", "::":
+	case "":
 		return "any", portText
-	case "localhost", "127.0.0.1", "::1":
+	case "localhost":
 		return "localhost", portText
 	default:
 		return host, portText

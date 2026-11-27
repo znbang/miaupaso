@@ -83,9 +83,25 @@ func TestSplitAndBuildListenAddr(t *testing.T) {
 	if host != "any" || port != "1080" {
 		t.Fatalf("splitListenAddr(:1080) = (%q, %q), want (any, 1080)", host, port)
 	}
+	host, port = splitListenAddr("0.0.0.0:1080")
+	if host != "0.0.0.0" || port != "1080" {
+		t.Fatalf("splitListenAddr(0.0.0.0:1080) = (%q, %q), want (0.0.0.0, 1080)", host, port)
+	}
+	host, port = splitListenAddr("[::]:1080")
+	if host != "::" || port != "1080" {
+		t.Fatalf("splitListenAddr([::]:1080) = (%q, %q), want (::, 1080)", host, port)
+	}
 	host, port = splitListenAddr("localhost:1081")
 	if host != "localhost" || port != "1081" {
 		t.Fatalf("splitListenAddr(localhost:1081) = (%q, %q), want (localhost, 1081)", host, port)
+	}
+	host, port = splitListenAddr("127.0.0.1:1081")
+	if host != "127.0.0.1" || port != "1081" {
+		t.Fatalf("splitListenAddr(127.0.0.1:1081) = (%q, %q), want (127.0.0.1, 1081)", host, port)
+	}
+	host, port = splitListenAddr("[::1]:1081")
+	if host != "::1" || port != "1081" {
+		t.Fatalf("splitListenAddr([::1]:1081) = (%q, %q), want (::1, 1081)", host, port)
 	}
 	host, port = splitListenAddr("192.168.1.50:1082")
 	if host != "192.168.1.50" || port != "1082" {
@@ -96,9 +112,25 @@ func TestSplitAndBuildListenAddr(t *testing.T) {
 	if err != nil || got != "localhost:1080" {
 		t.Fatalf("buildListenAddr(localhost, 1080) = (%q, %v)", got, err)
 	}
+	got, err = buildListenAddr("127.0.0.1", "1080")
+	if err != nil || got != "127.0.0.1:1080" {
+		t.Fatalf("buildListenAddr(127.0.0.1, 1080) = (%q, %v)", got, err)
+	}
+	got, err = buildListenAddr("::1", "1080")
+	if err != nil || got != "[::1]:1080" {
+		t.Fatalf("buildListenAddr(::1, 1080) = (%q, %v)", got, err)
+	}
 	got, err = buildListenAddr("any", "1081")
 	if err != nil || got != ":1081" {
 		t.Fatalf("buildListenAddr(any, 1081) = (%q, %v)", got, err)
+	}
+	got, err = buildListenAddr("0.0.0.0", "1081")
+	if err != nil || got != "0.0.0.0:1081" {
+		t.Fatalf("buildListenAddr(0.0.0.0, 1081) = (%q, %v)", got, err)
+	}
+	got, err = buildListenAddr("::", "1081")
+	if err != nil || got != "[::]:1081" {
+		t.Fatalf("buildListenAddr(::, 1081) = (%q, %v)", got, err)
 	}
 	got, err = buildListenAddr("192.168.1.50", "1082")
 	if err != nil || got != "192.168.1.50:1082" {
@@ -169,9 +201,86 @@ func TestServiceManagerSocksCRUD(t *testing.T) {
 		t.Fatalf("updated config = %+v, ok=%v", got, ok)
 	}
 
-	m.deleteSocks(added.ID)
-	m.deleteSocks(second.ID)
+	if err := m.deleteSocks(added.ID); err != nil {
+		t.Fatalf("deleteSocks(added) error = %v", err)
+	}
+	if err := m.deleteSocks(second.ID); err != nil {
+		t.Fatalf("deleteSocks(second) error = %v", err)
+	}
 	if len(m.socksList()) != 0 {
 		t.Fatalf("len(socksList) after delete = %d, want 0", len(m.socksList()))
+	}
+}
+
+func TestServiceManagerProtectsCorruptConfig(t *testing.T) {
+	dataDir := t.TempDir()
+	cfgPath := filepath.Join(dataDir, "config.json")
+	original := []byte("{invalid json")
+	if err := os.WriteFile(cfgPath, original, 0o600); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+
+	m := newServiceManager(dataDir, nil)
+	if m.configError() == "" {
+		t.Fatal("expected non-empty configError() for corrupt config.json")
+	}
+
+	if _, err := m.addSocks("office", ":1082", testSampleTcAddr()); err == nil {
+		t.Fatal("addSocks() expected error when config.json failed to load, got nil")
+	}
+	if len(m.socksList()) != 0 {
+		t.Fatalf("len(socksList) = %d, want 0 after failed add", len(m.socksList()))
+	}
+	after, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+	if string(after) != string(original) {
+		t.Fatalf("config.json was overwritten: got %q, want %q", after, original)
+	}
+}
+
+func TestServiceManagerSaveFailureDoesNotMutateMemory(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	m := &serviceManager{
+		services:     map[serviceID]*managedService{exitNodeService: {}},
+		socksConfigs: make(map[string]socksProxyConfig),
+		configPath:   cfgPath,
+	}
+
+	addr := testSampleTcAddr()
+	added, err := m.addSocks("office", ":1082", addr)
+	if err != nil {
+		t.Fatalf("addSocks() error = %v", err)
+	}
+
+	// Replace configPath with a directory so os.Rename fails on save.
+	if err := os.Remove(cfgPath); err != nil {
+		t.Fatalf("Remove() error = %v", err)
+	}
+	if err := os.Mkdir(cfgPath, 0o700); err != nil {
+		t.Fatalf("Mkdir() error = %v", err)
+	}
+
+	if _, err := m.addSocks("lab", ":1083", addr); err == nil {
+		t.Fatal("addSocks() expected save error, got nil")
+	}
+	if len(m.socksList()) != 1 {
+		t.Fatalf("len(socksList) = %d, want 1 after failed add", len(m.socksList()))
+	}
+
+	if err := m.updateSocks(added.ID, "office-2", ":1084", addr); err == nil {
+		t.Fatal("updateSocks() expected save error, got nil")
+	}
+	if got, ok := m.socksConfig(added.ID); !ok || got.Name != "office" || got.ListenAddr != ":1082" {
+		t.Fatalf("socksConfig() mutated on failed update: %+v", got)
+	}
+
+	if err := m.deleteSocks(added.ID); err == nil {
+		t.Fatal("deleteSocks() expected save error, got nil")
+	}
+	if len(m.socksList()) != 1 {
+		t.Fatalf("len(socksList) = %d, want 1 after failed delete", len(m.socksList()))
 	}
 }

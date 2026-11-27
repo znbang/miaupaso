@@ -61,22 +61,24 @@ type managedService struct {
 }
 
 type serviceManager struct {
-	mu           sync.Mutex
-	services     map[serviceID]*managedService
-	socksOrder   []string
-	socksConfigs map[string]socksProxyConfig
-	nextProxyID  uint64
-	dataDir      string
-	configPath   string
-	onChange     func()
+	mu            sync.Mutex
+	services      map[serviceID]*managedService
+	socksOrder    []string
+	socksConfigs  map[string]socksProxyConfig
+	nextProxyID   uint64
+	dataDir       string
+	configPath    string
+	configLoadErr error
+	onChange      func()
 }
 
 func newServiceManager(dataDir string, onChange func()) *serviceManager {
 	cfgPath := ""
 	cfg := defaultAppConfig()
+	var loadErr error
 	if dataDir != "" {
 		cfgPath = filepath.Join(dataDir, "config.json")
-		cfg, _ = loadAppConfig(cfgPath)
+		cfg, loadErr = loadAppConfig(cfgPath)
 	}
 	m := &serviceManager{
 		services: map[serviceID]*managedService{
@@ -86,10 +88,11 @@ func newServiceManager(dataDir string, onChange func()) *serviceManager {
 				},
 			},
 		},
-		socksConfigs: make(map[string]socksProxyConfig, len(cfg.SocksProxies)),
-		dataDir:      dataDir,
-		configPath:   cfgPath,
-		onChange:     onChange,
+		socksConfigs:  make(map[string]socksProxyConfig, len(cfg.SocksProxies)),
+		dataDir:       dataDir,
+		configPath:    cfgPath,
+		configLoadErr: loadErr,
+		onChange:      onChange,
 	}
 	for _, proxy := range cfg.SocksProxies {
 		proxy.ID = m.allocProxyIDLocked()
@@ -146,6 +149,25 @@ func (m *serviceManager) socksIDs() []serviceID {
 	return out
 }
 
+func (m *serviceManager) configError() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.configLoadErr == nil {
+		return ""
+	}
+	return fmt.Sprintf("設定檔讀取失敗，為避免覆蓋原設定已停用儲存：%v", m.configLoadErr)
+}
+
+func (m *serviceManager) saveSnapshotLocked(snapshot appConfig) error {
+	if m.configLoadErr != nil {
+		return fmt.Errorf("設定檔讀取失敗，為避免覆蓋原設定已停用儲存：%w", m.configLoadErr)
+	}
+	if m.configPath == "" {
+		return nil
+	}
+	return saveAppConfig(m.configPath, snapshot)
+}
+
 func (m *serviceManager) addSocks(name, listenAddr, targetAddr string) (socksProxyConfig, error) {
 	cfg, err := normalizeSocksProxyConfig(name, listenAddr, targetAddr)
 	if err != nil {
@@ -156,18 +178,19 @@ func (m *serviceManager) addSocks(name, listenAddr, targetAddr string) (socksPro
 		m.mu.Unlock()
 		return socksProxyConfig{}, fmt.Errorf("代理名稱「%s」已存在", cfg.Name)
 	}
+	snapshot := m.persistConfigLocked()
+	snapshot.SocksProxies = append(snapshot.SocksProxies, cfg)
+	if err := m.saveSnapshotLocked(snapshot); err != nil {
+		m.mu.Unlock()
+		return socksProxyConfig{}, err
+	}
 	cfg.ID = m.allocProxyIDLocked()
 	m.socksOrder = append(m.socksOrder, cfg.ID)
 	m.socksConfigs[cfg.ID] = cfg
 	m.services[socksServiceID(cfg.ID)] = &managedService{
 		runner: m.socksRunner(cfg.ID),
 	}
-	snapshot := m.persistConfigLocked()
-	cfgPath := m.configPath
 	m.mu.Unlock()
-	if cfgPath != "" {
-		_ = saveAppConfig(cfgPath, snapshot)
-	}
 	m.changed()
 	return cfg, nil
 }
@@ -192,25 +215,44 @@ func (m *serviceManager) updateSocks(proxyID, name, listenAddr, targetAddr strin
 			m.mu.Unlock()
 			return errors.New("請先停止服務再編輯")
 		}
-		if s.phase == phaseFailed {
-			s.phase = phaseStopped
-			s.err = ""
+	}
+	proxies := make([]socksProxyConfig, 0, len(m.socksOrder))
+	for _, id := range m.socksOrder {
+		if id == proxyID {
+			proxies = append(proxies, cfg)
+		} else if existing, ok := m.socksConfigs[id]; ok {
+			proxies = append(proxies, existing)
 		}
+	}
+	if err := m.saveSnapshotLocked(appConfig{SocksProxies: proxies}); err != nil {
+		m.mu.Unlock()
+		return err
+	}
+	if s := m.services[sid]; s != nil && s.phase == phaseFailed {
+		s.phase = phaseStopped
+		s.err = ""
 	}
 	cfg.ID = proxyID
 	m.socksConfigs[proxyID] = cfg
-	snapshot := m.persistConfigLocked()
-	cfgPath := m.configPath
 	m.mu.Unlock()
-	if cfgPath != "" {
-		_ = saveAppConfig(cfgPath, snapshot)
-	}
 	m.changed()
 	return nil
 }
 
-func (m *serviceManager) deleteSocks(proxyID string) {
+func (m *serviceManager) deleteSocks(proxyID string) error {
 	m.mu.Lock()
+	proxies := make([]socksProxyConfig, 0, len(m.socksOrder))
+	for _, id := range m.socksOrder {
+		if id != proxyID {
+			if existing, ok := m.socksConfigs[id]; ok {
+				proxies = append(proxies, existing)
+			}
+		}
+	}
+	if err := m.saveSnapshotLocked(appConfig{SocksProxies: proxies}); err != nil {
+		m.mu.Unlock()
+		return err
+	}
 	sid := socksServiceID(proxyID)
 	if s := m.services[sid]; s != nil {
 		s.generation++
@@ -229,13 +271,9 @@ func (m *serviceManager) deleteSocks(proxyID string) {
 		}
 	}
 	m.socksOrder = filtered
-	snapshot := m.persistConfigLocked()
-	cfgPath := m.configPath
 	m.mu.Unlock()
-	if cfgPath != "" {
-		_ = saveAppConfig(cfgPath, snapshot)
-	}
 	m.changed()
+	return nil
 }
 
 func (m *serviceManager) hasDuplicateSocksNameLocked(excludeID, name string) bool {

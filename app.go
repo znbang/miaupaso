@@ -99,6 +99,7 @@ func appView(cx *core.Scope, manager *serviceManager, refresh *core.Signal[int])
 	formListenPort := core.NewSignal(cx, "")
 	formTarget := core.NewSignal(cx, "")
 	formErr := core.NewSignal(cx, "")
+	socksErr := core.NewSignal(cx, "")
 
 	openAdd := func() {
 		editingID.Set("")
@@ -107,6 +108,7 @@ func appView(cx *core.Scope, manager *serviceManager, refresh *core.Signal[int])
 		formListenPort.Set(findAvailableSocksPort(manager.socksList(), 1080))
 		formTarget.Set("")
 		formErr.Set("")
+		socksErr.Set("")
 		dialogOpen.Set(true)
 	}
 	openEdit := func(proxy socksProxyConfig) {
@@ -117,6 +119,7 @@ func appView(cx *core.Scope, manager *serviceManager, refresh *core.Signal[int])
 		formListenPort.Set(port)
 		formTarget.Set(proxy.TargetAddr)
 		formErr.Set("")
+		socksErr.Set("")
 		dialogOpen.Set(true)
 	}
 	saveProxy := func() {
@@ -136,12 +139,14 @@ func appView(cx *core.Scope, manager *serviceManager, refresh *core.Signal[int])
 			return
 		}
 		formErr.Set("")
+		socksErr.Set("")
 		dialogOpen.Set(false)
 	}
 
 	deleteOpen := core.NewSignal(cx, false)
 	deleteTarget := core.NewSignal(cx, socksProxyConfig{})
 	openDelete := func(proxy socksProxyConfig) {
+		socksErr.Set("")
 		deleteTarget.Set(proxy)
 		deleteOpen.Set(true)
 	}
@@ -149,18 +154,18 @@ func appView(cx *core.Scope, manager *serviceManager, refresh *core.Signal[int])
 	return core.View{Class: "flex-1 bg-neutral-50 dark:bg-neutral-950", Children: []core.Node{
 		core.View{Class: "flex-1 p-5 gap-4 bg-neutral-50 dark:bg-neutral-950", Children: []core.Node{
 			exitNodeCard(cx, manager, refresh, copied, copyAddress),
-			socksSection(cx, manager, refresh, openAdd, openEdit, openDelete),
+			socksSection(cx, manager, refresh, socksErr, openAdd, openEdit, openDelete),
 			core.View{Class: "flex-row items-center justify-between gap-3 px-1", Children: []core.Node{
 				core.Text{Class: "min-w-0 flex-1 text-xs text-neutral-500 dark:text-neutral-400", Content: locales.CloseHint(cx)},
 				ui.Button{Text: locales.OpenConfigDir(cx), Icon: lucide.FolderOpen, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { _ = openConfigDir(cx.DataDir()) }},
 			}},
 		}},
 		socksProxyDialog(cx, dialogOpen, editingID, formName, formListenHost, formListenPort, formTarget, formErr, saveProxy),
-		deleteProxyAlert(cx, manager, deleteOpen, deleteTarget),
+		deleteProxyAlert(cx, manager, deleteOpen, deleteTarget, socksErr),
 	}}
 }
 
-func socksSection(cx *core.Scope, manager *serviceManager, refresh *core.Signal[int], openAdd func(), openEdit, openDelete func(socksProxyConfig)) core.Node {
+func socksSection(cx *core.Scope, manager *serviceManager, refresh *core.Signal[int], socksErr *core.Signal[string], openAdd func(), openEdit, openDelete func(socksProxyConfig)) core.Node {
 	return core.View{Class: "flex-1 min-h-0 gap-1.5", Children: []core.Node{
 		core.Dynamic(func(cx *core.Scope) core.Node {
 			refresh.Get()
@@ -195,6 +200,15 @@ func socksSection(cx *core.Scope, manager *serviceManager, refresh *core.Signal[
 					ui.Button{Text: actionLabel, Variant: actionVariant, Size: ui.SizeSmall, Disabled: func() bool { return len(socksIDs) == 0 }, OnPress: onAction},
 				}},
 			}}
+		}),
+		core.Dynamic(func(cx *core.Scope) core.Node {
+			if msg := manager.configError(); msg != "" {
+				return errorBanner(msg)
+			}
+			if msg := socksErr.Get(); msg != "" {
+				return errorBanner(msg)
+			}
+			return nil
 		}),
 		core.View{Class: "flex-1 min-h-0 overflow-hidden rounded-xl border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900", Children: []core.Node{
 			core.Scroll{Class: "flex-1", Children: []core.Node{
@@ -343,7 +357,7 @@ func digitsOnly(s string) string {
 	return string(b)
 }
 
-func deleteProxyAlert(cx *core.Scope, manager *serviceManager, deleteOpen *core.Signal[bool], deleteTarget *core.Signal[socksProxyConfig]) core.Node {
+func deleteProxyAlert(cx *core.Scope, manager *serviceManager, deleteOpen *core.Signal[bool], deleteTarget *core.Signal[socksProxyConfig], socksErr *core.Signal[string]) core.Node {
 	return ui.AlertDialog{
 		Open: deleteOpen.Get,
 		OnOpenChange: func(open bool, _ base.Reason) {
@@ -367,7 +381,11 @@ func deleteProxyAlert(cx *core.Scope, manager *serviceManager, deleteOpen *core.
 				Role:    core.AlertDestructive,
 				Color:   ui.ColorsOf(cx).Danger,
 				OnPress: func() {
-					manager.deleteSocks(deleteTarget.Get().ID)
+					if err := manager.deleteSocks(deleteTarget.Get().ID); err != nil {
+						socksErr.Set(err.Error())
+					} else {
+						socksErr.Set("")
+					}
 					deleteOpen.Set(false)
 				},
 			},
