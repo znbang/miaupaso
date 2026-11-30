@@ -33,18 +33,10 @@ func runApp(app *core.Scope) {
 		window.Hide()
 	})
 	desktop.OnReopen(app, window.Show)
-	var cancelTrayClick func() bool
 	desktop.NewTray(app, desktop.TrayOptions{
 		Tooltip: "miaupaso",
 		Icon:    trayIcon,
-		OnClick: func() {
-			if cancelTrayClick != nil && cancelTrayClick() {
-				cancelTrayClick = nil
-				window.Focus()
-				return
-			}
-			cancelTrayClick = app.AfterFunc(500*time.Millisecond, func() { cancelTrayClick = nil })
-		},
+		OnClick: window.Focus,
 		Menu: func() []desktop.MenuItem {
 			items := []desktop.MenuItem{
 				{Label: locales.ExitNode(app), Checkable: true, Checked: manager.snapshot(exitNodeService).active(), OnSelect: func() { toggleService(manager, exitNodeService) }},
