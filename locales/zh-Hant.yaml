@@ -19,7 +19,6 @@ cancel: 取消
 emptyProxiesHint: 尚未設定 SOCKS5 代理，點擊「新增」建立。
 exitNode: Tailcat Exit Node
 selfKey: 使用 miaupaso 自建金鑰
-closeHint: 關閉視窗後可從系統匣繼續管理。
 copyAddress: 複製
 tcAddrPlaceholder: 輸入 tc-addr
 tcAddrInvalid: tc-addr 格式無效
@@ -30,6 +29,7 @@ statusFailed: 啟動失敗
 statusStopped: 已停止
 openWindow: 開啟管理視窗
 openConfigDir: 開啟設定目錄
+launchAtLogin: 登入時自動啟動
 quit: 結束程式
 
 github.com/nsgo-dev/nsgo/desktop/locales:

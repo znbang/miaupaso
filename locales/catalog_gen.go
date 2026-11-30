@@ -255,7 +255,6 @@ const (
 	textEmptyProxiesHint
 	textExitNode
 	textSelfKey
-	textCloseHint
 	textCopyAddress
 	textTcAddrPlaceholder
 	textTcAddrInvalid
@@ -266,6 +265,7 @@ const (
 	textStatusStopped
 	textOpenWindow
 	textOpenConfigDir
+	textLaunchAtLogin
 	textQuit
 	numTexts
 )
@@ -292,7 +292,6 @@ var keyOfText = [numTexts]string{
 	"emptyProxiesHint",
 	"exitNode",
 	"selfKey",
-	"closeHint",
 	"copyAddress",
 	"tcAddrPlaceholder",
 	"tcAddrInvalid",
@@ -303,6 +302,7 @@ var keyOfText = [numTexts]string{
 	"statusStopped",
 	"openWindow",
 	"openConfigDir",
+	"launchAtLogin",
 	"quit",
 }
 
@@ -327,7 +327,6 @@ var textsEn = i18n.NewTexts(""+
 	"No SOCKS5 proxies configured. Click \"Add\" to create one."+
 	"Tailcat Exit Node"+
 	"Uses miaupaso local key"+
-	"Close the window to keep managing services from the system tray."+
 	"Copy"+
 	"Enter tc-addr"+
 	"Invalid tc-addr format"+
@@ -338,6 +337,7 @@ var textsEn = i18n.NewTexts(""+
 	"Stopped"+
 	"Open management window"+
 	"Open Config Folder"+
+	"Launch at login"+
 	"Quit",
 	[]uint16{
 		9,
@@ -359,7 +359,6 @@ var textsEn = i18n.NewTexts(""+
 		56,
 		17,
 		23,
-		64,
 		4,
 		13,
 		22,
@@ -370,6 +369,7 @@ var textsEn = i18n.NewTexts(""+
 		7,
 		22,
 		18,
+		15,
 		4,
 	})
 
@@ -394,7 +394,6 @@ var textsZhHant = i18n.NewTexts(""+
 	"尚未設定 SOCKS5 代理，點擊「新增」建立。"+
 	"Tailcat Exit Node"+
 	"使用 miaupaso 自建金鑰"+
-	"關閉視窗後可從系統匣繼續管理。"+
 	"複製"+
 	"輸入 tc-addr"+
 	"tc-addr 格式無效"+
@@ -405,6 +404,7 @@ var textsZhHant = i18n.NewTexts(""+
 	"已停止"+
 	"開啟管理視窗"+
 	"開啟設定目錄"+
+	"登入時自動啟動"+
 	"結束程式",
 	[]uint16{
 		12,
@@ -426,7 +426,6 @@ var textsZhHant = i18n.NewTexts(""+
 		56,
 		17,
 		28,
-		45,
 		6,
 		14,
 		20,
@@ -437,6 +436,7 @@ var textsZhHant = i18n.NewTexts(""+
 		9,
 		18,
 		18,
+		21,
 		12,
 	})
 
@@ -694,13 +694,6 @@ func SelfKey(cx *core.Scope) string { return For(cx).SelfKey() }
 // SelfKey is the package's SelfKey in the language of msgs.
 func (msgs Messages) SelfKey() string { return msgs.text(textSelfKey) }
 
-// CloseHint says "Close the window to keep managing services from the system tray."
-// in the language the app shows under cx.
-func CloseHint(cx *core.Scope) string { return For(cx).CloseHint() }
-
-// CloseHint is the package's CloseHint in the language of msgs.
-func (msgs Messages) CloseHint() string { return msgs.text(textCloseHint) }
-
 // CopyAddress says "Copy"
 // in the language the app shows under cx.
 func CopyAddress(cx *core.Scope) string { return For(cx).CopyAddress() }
@@ -770,6 +763,13 @@ func OpenConfigDir(cx *core.Scope) string { return For(cx).OpenConfigDir() }
 
 // OpenConfigDir is the package's OpenConfigDir in the language of msgs.
 func (msgs Messages) OpenConfigDir() string { return msgs.text(textOpenConfigDir) }
+
+// LaunchAtLogin says "Launch at login"
+// in the language the app shows under cx.
+func LaunchAtLogin(cx *core.Scope) string { return For(cx).LaunchAtLogin() }
+
+// LaunchAtLogin is the package's LaunchAtLogin in the language of msgs.
+func (msgs Messages) LaunchAtLogin() string { return msgs.text(textLaunchAtLogin) }
 
 // Quit says "Quit"
 // in the language the app shows under cx.

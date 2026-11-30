@@ -19,7 +19,6 @@ cancel: Cancel
 emptyProxiesHint: No SOCKS5 proxies configured. Click "Add" to create one.
 exitNode: Tailcat Exit Node
 selfKey: Uses miaupaso local key
-closeHint: Close the window to keep managing services from the system tray.
 copyAddress: Copy
 tcAddrPlaceholder: Enter tc-addr
 tcAddrInvalid: Invalid tc-addr format
@@ -30,4 +29,5 @@ statusFailed: Failed to start
 statusStopped: Stopped
 openWindow: Open management window
 openConfigDir: Open Config Folder
+launchAtLogin: Launch at login
 quit: Quit

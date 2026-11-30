@@ -23,15 +23,32 @@ func runApp(app *core.Scope) {
 	desktop.SetShutdownMode(app, desktop.ShutdownOnExplicit)
 	desktop.SetWindowConstraints(app, desktop.WindowConstraints{MinWidth: 460, MinHeight: 360})
 	refresh := core.NewSignal(app, 0)
+	launchAtLogin := core.NewSignal(app, false)
+	refreshLaunchAtLogin := func() {
+		desktop.LaunchAtLogin(app, func(on bool) {
+			app.Post(func() { launchAtLogin.Set(on) })
+		})
+	}
+	refreshLaunchAtLogin()
+	setLaunchAtLogin := func(on bool) {
+		launchAtLogin.Set(on)
+		desktop.SetLaunchAtLogin(app, on)
+		refreshLaunchAtLogin()
+	}
 	manager := newServiceManager(app.DataDir(), func() {
 		app.Post(func() { refresh.Update(func(n int) int { return n + 1 }) })
 	})
-	nsgo.SetMainView(app, func(cx *core.Scope) core.Node { return appView(cx, manager, refresh) })
+	nsgo.SetMainView(app, func(cx *core.Scope) core.Node {
+		return appView(cx, manager, refresh, launchAtLogin, setLaunchAtLogin)
+	})
 	window := desktop.MainWindow(app)
 	window.OnClosing(app, func(event *core.WindowClosing) {
 		event.Cancel()
 		window.Hide()
 	})
+	if desktop.LaunchedAtLogin(app) {
+		window.Hide()
+	}
 	desktop.OnReopen(app, window.Show)
 	desktop.NewTray(app, desktop.TrayOptions{
 		Tooltip: "miaupaso",
@@ -69,7 +86,7 @@ func toggleService(manager *serviceManager, id serviceID) {
 	}
 }
 
-func appView(cx *core.Scope, manager *serviceManager, refresh *core.Signal[int]) core.Node {
+func appView(cx *core.Scope, manager *serviceManager, refresh *core.Signal[int], launchAtLogin *core.Signal[bool], setLaunchAtLogin func(bool)) core.Node {
 	copied := core.NewSignal(cx, false)
 	var resetCopy func() bool
 	copyAddress := func(address string) {
@@ -148,7 +165,10 @@ func appView(cx *core.Scope, manager *serviceManager, refresh *core.Signal[int])
 			exitNodeCard(cx, manager, refresh, copied, copyAddress),
 			socksSection(cx, manager, refresh, socksErr, openAdd, openEdit, openDelete),
 			core.View{Class: "flex-row items-center justify-between gap-3 px-1", Children: []core.Node{
-				core.Text{Class: "min-w-0 flex-1 text-xs text-neutral-500 dark:text-neutral-400", Content: locales.CloseHint(cx)},
+				core.View{Class: "flex-row items-center gap-2", Children: []core.Node{
+					ui.Switch{Checked: launchAtLogin.Get, OnChange: setLaunchAtLogin, Label: locales.LaunchAtLogin(cx)},
+					core.Text{Class: "text-xs text-neutral-700 dark:text-neutral-300", Content: locales.LaunchAtLogin(cx)},
+				}},
 				ui.Button{Text: locales.OpenConfigDir(cx), Icon: lucide.FolderOpen, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { _ = openConfigDir(cx.DataDir()) }},
 			}},
 		}},
