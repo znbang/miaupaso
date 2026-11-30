@@ -61,15 +61,16 @@ type managedService struct {
 }
 
 type serviceManager struct {
-	mu            sync.Mutex
-	services      map[serviceID]*managedService
-	socksOrder    []string
-	socksConfigs  map[string]socksProxyConfig
-	nextProxyID   uint64
-	dataDir       string
-	configPath    string
-	configLoadErr error
-	onChange      func()
+	mu              sync.Mutex
+	services        map[serviceID]*managedService
+	socksOrder      []string
+	socksConfigs    map[string]socksProxyConfig
+	nextProxyID     uint64
+	exitNodeEnabled bool
+	dataDir         string
+	configPath      string
+	configLoadErr   error
+	onChange        func()
 }
 
 func newServiceManager(dataDir string, onChange func()) *serviceManager {
@@ -88,11 +89,12 @@ func newServiceManager(dataDir string, onChange func()) *serviceManager {
 				},
 			},
 		},
-		socksConfigs:  make(map[string]socksProxyConfig, len(cfg.SocksProxies)),
-		dataDir:       dataDir,
-		configPath:    cfgPath,
-		configLoadErr: loadErr,
-		onChange:      onChange,
+		socksConfigs:    make(map[string]socksProxyConfig, len(cfg.SocksProxies)),
+		exitNodeEnabled: cfg.ExitNodeEnabled,
+		dataDir:         dataDir,
+		configPath:      cfgPath,
+		configLoadErr:   loadErr,
+		onChange:        onChange,
 	}
 	for _, proxy := range cfg.SocksProxies {
 		proxy.ID = m.allocProxyIDLocked()
@@ -102,6 +104,7 @@ func newServiceManager(dataDir string, onChange func()) *serviceManager {
 			runner: m.socksRunner(proxy.ID),
 		}
 	}
+	m.startEnabledServices()
 	return m
 }
 
@@ -219,12 +222,18 @@ func (m *serviceManager) updateSocks(proxyID, name, listenAddr, targetAddr strin
 	proxies := make([]socksProxyConfig, 0, len(m.socksOrder))
 	for _, id := range m.socksOrder {
 		if id == proxyID {
+			if existing, ok := m.socksConfigs[id]; ok {
+				cfg.Enabled = existing.Enabled
+			}
 			proxies = append(proxies, cfg)
 		} else if existing, ok := m.socksConfigs[id]; ok {
 			proxies = append(proxies, existing)
 		}
 	}
-	if err := m.saveSnapshotLocked(appConfig{SocksProxies: proxies}); err != nil {
+	if err := m.saveSnapshotLocked(appConfig{
+		ExitNodeEnabled: m.exitNodeEnabled,
+		SocksProxies:    proxies,
+	}); err != nil {
 		m.mu.Unlock()
 		return err
 	}
@@ -249,7 +258,10 @@ func (m *serviceManager) deleteSocks(proxyID string) error {
 			}
 		}
 	}
-	if err := m.saveSnapshotLocked(appConfig{SocksProxies: proxies}); err != nil {
+	if err := m.saveSnapshotLocked(appConfig{
+		ExitNodeEnabled: m.exitNodeEnabled,
+		SocksProxies:    proxies,
+	}); err != nil {
 		m.mu.Unlock()
 		return err
 	}
@@ -292,7 +304,48 @@ func (m *serviceManager) persistConfigLocked() appConfig {
 			proxies = append(proxies, cfg)
 		}
 	}
-	return appConfig{SocksProxies: proxies}
+	return appConfig{
+		ExitNodeEnabled: m.exitNodeEnabled,
+		SocksProxies:    proxies,
+	}
+}
+
+func (m *serviceManager) setServiceEnabledLocked(id serviceID, enabled bool) bool {
+	if id == exitNodeService {
+		if m.exitNodeEnabled == enabled {
+			return false
+		}
+		m.exitNodeEnabled = enabled
+		return true
+	}
+	if proxyID, ok := strings.CutPrefix(string(id), "socks-"); ok {
+		if cfg, exists := m.socksConfigs[proxyID]; exists {
+			if cfg.Enabled == enabled {
+				return false
+			}
+			cfg.Enabled = enabled
+			m.socksConfigs[proxyID] = cfg
+			return true
+		}
+	}
+	return false
+}
+
+func (m *serviceManager) startEnabledServices() {
+	m.mu.Lock()
+	var toStart []serviceID
+	if m.exitNodeEnabled {
+		toStart = append(toStart, exitNodeService)
+	}
+	for _, id := range m.socksOrder {
+		if m.socksConfigs[id].Enabled {
+			toStart = append(toStart, socksServiceID(id))
+		}
+	}
+	m.mu.Unlock()
+	for _, id := range toStart {
+		m.startService(id, false)
+	}
 }
 
 func (m *serviceManager) snapshot(id serviceID) serviceSnapshot {
@@ -306,7 +359,14 @@ func (m *serviceManager) snapshot(id serviceID) serviceSnapshot {
 }
 
 func (m *serviceManager) start(id serviceID) {
+	m.startService(id, true)
+}
+
+func (m *serviceManager) startService(id serviceID, persist bool) {
 	m.mu.Lock()
+	if persist && m.setServiceEnabledLocked(id, true) {
+		_ = m.saveSnapshotLocked(m.persistConfigLocked())
+	}
 	s := m.services[id]
 	if s == nil {
 		m.mu.Unlock()
@@ -336,6 +396,9 @@ func (m *serviceManager) start(id serviceID) {
 
 func (m *serviceManager) stop(id serviceID) {
 	m.mu.Lock()
+	if m.setServiceEnabledLocked(id, false) {
+		_ = m.saveSnapshotLocked(m.persistConfigLocked())
+	}
 	s := m.services[id]
 	if s == nil {
 		m.mu.Unlock()

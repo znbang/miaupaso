@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net"
 	"os"
 	"path/filepath"
@@ -282,5 +283,95 @@ func TestServiceManagerSaveFailureDoesNotMutateMemory(t *testing.T) {
 	}
 	if len(m.socksList()) != 1 {
 		t.Fatalf("len(socksList) = %d, want 1 after failed delete", len(m.socksList()))
+	}
+}
+
+func TestServiceManagerPersistsAndRestoresEnabledState(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	blockRunner := func(ctx context.Context, ready func(tailcat.Addr)) error {
+		ready(tailcat.Addr("test-addr"))
+		<-ctx.Done()
+		return ctx.Err()
+	}
+
+	m := &serviceManager{
+		services: map[serviceID]*managedService{
+			exitNodeService: {runner: blockRunner},
+		},
+		socksConfigs: make(map[string]socksProxyConfig),
+		configPath:   cfgPath,
+	}
+
+	added, err := m.addSocks("office", ":1082", testSampleTcAddr())
+	if err != nil {
+		t.Fatalf("addSocks() error = %v", err)
+	}
+	sid := socksServiceID(added.ID)
+	m.services[sid].runner = blockRunner
+
+	m.start(exitNodeService)
+	m.start(sid)
+
+	saved, err := loadAppConfig(cfgPath)
+	if err != nil {
+		t.Fatalf("loadAppConfig() error = %v", err)
+	}
+	if !saved.ExitNodeEnabled || len(saved.SocksProxies) != 1 || !saved.SocksProxies[0].Enabled {
+		t.Fatalf("saved enabled state = %+v, want both enabled", saved)
+	}
+
+	// stopAll (used on quit) must preserve enabled state in config.json.
+	m.stopAll()
+	afterQuit, err := loadAppConfig(cfgPath)
+	if err != nil {
+		t.Fatalf("loadAppConfig() after stopAll error = %v", err)
+	}
+	if !afterQuit.ExitNodeEnabled || !afterQuit.SocksProxies[0].Enabled {
+		t.Fatalf("stopAll() cleared persisted enabled state: %+v", afterQuit)
+	}
+
+	// Explicit stop clears only that service's enabled state.
+	m.stop(exitNodeService)
+	afterStop, err := loadAppConfig(cfgPath)
+	if err != nil {
+		t.Fatalf("loadAppConfig() after stop error = %v", err)
+	}
+	if afterStop.ExitNodeEnabled || !afterStop.SocksProxies[0].Enabled {
+		t.Fatalf("stop(exitNode) state = %+v, want exitNode=false and socks=true", afterStop)
+	}
+
+	// Restoring on a new manager starts only previously enabled services.
+	started := make(map[serviceID]bool)
+	m2 := &serviceManager{
+		services: map[serviceID]*managedService{
+			exitNodeService: {runner: func(ctx context.Context, ready func(tailcat.Addr)) error {
+				started[exitNodeService] = true
+				return blockRunner(ctx, ready)
+			}},
+		},
+		socksConfigs:    make(map[string]socksProxyConfig),
+		exitNodeEnabled: afterStop.ExitNodeEnabled,
+		configPath:      cfgPath,
+	}
+	for _, proxy := range afterStop.SocksProxies {
+		proxy.ID = m2.allocProxyIDLocked()
+		m2.socksOrder = append(m2.socksOrder, proxy.ID)
+		m2.socksConfigs[proxy.ID] = proxy
+		psid := socksServiceID(proxy.ID)
+		m2.services[psid] = &managedService{
+			runner: func(ctx context.Context, ready func(tailcat.Addr)) error {
+				started[psid] = true
+				return blockRunner(ctx, ready)
+			},
+		}
+	}
+	m2.startEnabledServices()
+	defer m2.stopAll()
+
+	if m2.snapshot(exitNodeService).active() {
+		t.Fatal("exitNodeService should not be active after restore")
+	}
+	if !m2.snapshot(socksServiceID("1")).active() {
+		t.Fatal("enabled socks service should be active after restore")
 	}
 }

@@ -22,10 +22,12 @@ type socksProxyConfig struct {
 	Name       string `json:"name"`
 	ListenAddr string `json:"listen_addr"`
 	TargetAddr string `json:"target_addr"`
+	Enabled    bool   `json:"enabled,omitzero"`
 }
 
 type appConfig struct {
-	SocksProxies []socksProxyConfig `json:"socks_proxies"`
+	ExitNodeEnabled bool               `json:"exit_node_enabled,omitzero"`
+	SocksProxies    []socksProxyConfig `json:"socks_proxies"`
 }
 
 func defaultAppConfig() appConfig {
