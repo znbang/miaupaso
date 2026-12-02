@@ -549,7 +549,7 @@ type socksTarget struct {
 	toServer bool
 	address  tailcat.Addr
 	port     uint16
-	remote   netip.AddrPort
+	remotes  []netip.AddrPort
 }
 
 func dialSocksTarget(ctx context.Context, network, address string, server *tailcat.Client, clients *tailcatClients) (net.Conn, error) {
@@ -568,12 +568,34 @@ func dialSocksTarget(ctx context.Context, network, address string, server *tailc
 		if destination.toServer || destination.address != "" {
 			return client.DialUDPPort(ctx, destination.port)
 		}
-		return client.DialUDP(ctx, destination.remote)
+		return client.DialUDP(ctx, destination.remotes[0])
 	}
 	if destination.toServer || destination.address != "" {
 		return client.DialTCPPort(ctx, destination.port)
 	}
-	return client.DialTCP(ctx, destination.remote)
+	if len(destination.remotes) == 1 {
+		return client.DialTCP(ctx, destination.remotes[0])
+	}
+	var lastErr error
+	for i, remote := range destination.remotes {
+		attemptCtx := ctx
+		var cancel context.CancelFunc
+		if i < len(destination.remotes)-1 {
+			attemptCtx, cancel = context.WithTimeout(ctx, 5*time.Second)
+		}
+		conn, err := client.DialTCP(attemptCtx, remote)
+		if cancel != nil {
+			cancel()
+		}
+		if err == nil {
+			return conn, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return nil, lastErr
 }
 
 func classifySocksTarget(ctx context.Context, address string) (socksTarget, error) {
@@ -596,24 +618,27 @@ func classifySocksTarget(ctx context.Context, address string) (socksTarget, erro
 		}
 	}
 
-	ip, err := netip.ParseAddr(host)
-	if err != nil {
-		ips, lookupErr := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-		if lookupErr != nil {
-			return socksTarget{}, lookupErr
-		}
-		if len(ips) == 0 {
-			return socksTarget{}, fmt.Errorf("找不到主機 %q 的 IP 位址", host)
-		}
-		ip = ips[0]
-		for _, candidate := range ips {
-			if candidate.Unmap().Is4() {
-				ip = candidate
-				break
-			}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return socksTarget{remotes: []netip.AddrPort{netip.AddrPortFrom(ip.Unmap(), port)}}, nil
+	}
+	ips, lookupErr := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if lookupErr != nil {
+		return socksTarget{}, lookupErr
+	}
+	if len(ips) == 0 {
+		return socksTarget{}, fmt.Errorf("找不到主機 %q 的 IP 位址", host)
+	}
+	var v4, v6 []netip.AddrPort
+	for _, candidate := range ips {
+		unmapped := candidate.Unmap()
+		ap := netip.AddrPortFrom(unmapped, port)
+		if unmapped.Is4() {
+			v4 = append(v4, ap)
+		} else {
+			v6 = append(v6, ap)
 		}
 	}
-	return socksTarget{remote: netip.AddrPortFrom(ip.Unmap(), port)}, nil
+	return socksTarget{remotes: append(v4, v6...)}, nil
 }
 
 type tailcatClients struct {
@@ -733,6 +758,10 @@ func newTrackedListener(listener net.Listener) *trackedListener {
 	return &trackedListener{Listener: listener, conns: newConnSet()}
 }
 
+type closeWriter interface {
+	CloseWrite() error
+}
+
 func (l *trackedListener) Accept() (net.Conn, error) {
 	conn, err := l.Listener.Accept()
 	if err != nil {
@@ -741,7 +770,11 @@ func (l *trackedListener) Accept() (net.Conn, error) {
 	if !l.conns.add(conn) {
 		return nil, net.ErrClosed
 	}
-	return &trackedConn{Conn: conn, owner: l.conns}, nil
+	tc := &trackedConn{Conn: conn, owner: l.conns}
+	if hc, ok := conn.(closeWriter); ok {
+		return &trackedHalfCloseConn{trackedConn: tc, hc: hc}, nil
+	}
+	return tc, nil
 }
 
 func (l *trackedListener) Close() error {
@@ -759,4 +792,13 @@ func (c *trackedConn) Close() error {
 	err := c.Conn.Close()
 	c.owner.remove(c.Conn)
 	return err
+}
+
+type trackedHalfCloseConn struct {
+	*trackedConn
+	hc closeWriter
+}
+
+func (c *trackedHalfCloseConn) CloseWrite() error {
+	return c.hc.CloseWrite()
 }

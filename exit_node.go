@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"github.com/tailscale/tailcat"
 )
@@ -85,7 +86,7 @@ func runExitNodeService(ctx context.Context, dataDir string, ready func(tailcat.
 
 func exitNodeTCPForward(ctx context.Context, address string) func(net.Conn) {
 	return func(peer net.Conn) {
-		local, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
+		local, err := (&net.Dialer{Timeout: 15 * time.Second}).DialContext(ctx, "tcp", address)
 		if err != nil {
 			peer.Close()
 			return
