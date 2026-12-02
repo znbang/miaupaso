@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -378,51 +377,6 @@ func TestServiceManagerPersistsAndRestoresEnabledState(t *testing.T) {
 	}
 }
 
-func TestTrackedListenerPreservesCloseWrite(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("net.Listen() error = %v", err)
-	}
-	tracked := newTrackedListener(ln)
-	defer tracked.Close()
-
-	accepted := make(chan net.Conn, 1)
-	go func() {
-		c, err := tracked.Accept()
-		if err == nil {
-			accepted <- c
-		}
-	}()
-
-	client, err := net.Dial("tcp", ln.Addr().String())
-	if err != nil {
-		t.Fatalf("net.Dial() error = %v", err)
-	}
-	defer client.Close()
-
-	serverConn := <-accepted
-	defer serverConn.Close()
-
-	hc, ok := serverConn.(interface{ CloseWrite() error })
-	if !ok {
-		t.Fatal("trackedListener.Accept() conn does not implement CloseWrite()")
-	}
-	if _, err := serverConn.Write([]byte("ping")); err != nil {
-		t.Fatalf("serverConn.Write() error = %v", err)
-	}
-	if err := hc.CloseWrite(); err != nil {
-		t.Fatalf("CloseWrite() error = %v", err)
-	}
-
-	got, err := io.ReadAll(client)
-	if err != nil {
-		t.Fatalf("io.ReadAll(client) error = %v", err)
-	}
-	if string(got) != "ping" {
-		t.Fatalf("client read = %q, want %q", got, "ping")
-	}
-}
-
 func TestClassifySocksTargetIPv4AndHostnames(t *testing.T) {
 	dst, err := classifySocksTarget(t.Context(), "10.0.0.1:443")
 	if err != nil {
@@ -439,4 +393,33 @@ func TestClassifySocksTargetIPv4AndHostnames(t *testing.T) {
 	if len(dst.remotes) == 0 || !dst.remotes[0].Addr().Is4() {
 		t.Fatalf("classifySocksTarget(localhost) expected IPv4-first remotes, got %+v", dst.remotes)
 	}
+}
+
+func TestListenSocksLocalhostDualStack(t *testing.T) {
+	ln, err := listenSocks("localhost:0")
+	if err != nil {
+		t.Fatalf("listenSocks(localhost:0) error = %v", err)
+	}
+	defer ln.Close()
+
+	_, port, err := net.SplitHostPort(ln.Addr().String())
+	if err != nil {
+		t.Fatalf("SplitHostPort() error = %v", err)
+	}
+
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+
+	c4, err := net.Dial("tcp4", net.JoinHostPort("127.0.0.1", port))
+	if err != nil {
+		t.Fatalf("dial 127.0.0.1:%s error = %v", port, err)
+	}
+	_ = c4.Close()
 }

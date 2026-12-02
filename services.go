@@ -508,12 +508,11 @@ func runSocksService(ctx context.Context, dataDir, serverAddress, listenAddress 
 		pool.closeAll()
 		return fmt.Errorf("無法連線至 tc-addr：%w", pingErr)
 	}
-	listener, err := net.Listen("tcp", listenAddress)
+	listener, err := listenSocks(listenAddress)
 	if err != nil {
 		pool.closeAll()
 		return fmt.Errorf("無法監聽 SOCKS5 位址 %s：%w", listenAddress, err)
 	}
-	tracked := newTrackedListener(listener)
 	server := &socks5.Server{
 		Logf: func(string, ...any) {},
 		Dialer: func(dialCtx context.Context, network, address string) (net.Conn, error) {
@@ -526,17 +525,17 @@ func runSocksService(ctx context.Context, dataDir, serverAddress, listenAddress 
 		},
 	}
 	serveErr := make(chan error, 1)
-	go func() { serveErr <- server.Serve(tracked) }()
+	go func() { serveErr <- server.Serve(listener) }()
 	ready("")
 
 	select {
 	case <-ctx.Done():
-		_ = tracked.Close()
+		_ = listener.Close()
 		pool.closeAll()
 		<-serveErr
 		return nil
 	case err := <-serveErr:
-		_ = tracked.Close()
+		_ = listener.Close()
 		pool.closeAll()
 		if ctx.Err() != nil {
 			return nil
@@ -710,95 +709,92 @@ func loadTailcatClientKey(dataDir string) (*tailcat.PrivateKey, error) {
 	return &key, nil
 }
 
-type connSet struct {
-	mu     sync.Mutex
-	closed bool
-	conns  map[net.Conn]struct{}
-}
-
-func newConnSet() *connSet { return &connSet{conns: make(map[net.Conn]struct{})} }
-
-func (s *connSet) add(conn net.Conn) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
-		_ = conn.Close()
-		return false
+func listenSocks(listenAddress string) (net.Listener, error) {
+	host, port, err := net.SplitHostPort(listenAddress)
+	if err != nil || !strings.EqualFold(host, "localhost") {
+		return net.Listen("tcp", listenAddress)
 	}
-	s.conns[conn] = struct{}{}
-	return true
-}
-
-func (s *connSet) remove(conn net.Conn) {
-	s.mu.Lock()
-	delete(s.conns, conn)
-	s.mu.Unlock()
-}
-
-func (s *connSet) closeAll() {
-	s.mu.Lock()
-	s.closed = true
-	conns := make([]net.Conn, 0, len(s.conns))
-	for conn := range s.conns {
-		conns = append(conns, conn)
+	v4, err4 := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", port))
+	if err4 == nil {
+		if port == "0" {
+			if _, p, perr := net.SplitHostPort(v4.Addr().String()); perr == nil {
+				port = p
+			}
+		}
+		v6, err6 := net.Listen("tcp6", net.JoinHostPort("::1", port))
+		if err6 != nil {
+			return v4, nil
+		}
+		return newMultiListener(v4, v6), nil
 	}
-	s.conns = nil
-	s.mu.Unlock()
-	for _, conn := range conns {
-		_ = conn.Close()
+	v6, err6 := net.Listen("tcp6", net.JoinHostPort("::1", port))
+	if err6 != nil {
+		return nil, err4
 	}
+	return v6, nil
 }
 
-type trackedListener struct {
-	net.Listener
-	conns *connSet
+type acceptResult struct {
+	conn net.Conn
+	err  error
 }
 
-func newTrackedListener(listener net.Listener) *trackedListener {
-	return &trackedListener{Listener: listener, conns: newConnSet()}
+type multiListener struct {
+	listeners []net.Listener
+	acceptCh  chan acceptResult
+	done      chan struct{}
+	closeOnce sync.Once
 }
 
-type closeWriter interface {
-	CloseWrite() error
-}
-
-func (l *trackedListener) Accept() (net.Conn, error) {
-	conn, err := l.Listener.Accept()
-	if err != nil {
-		return nil, err
+func newMultiListener(listeners ...net.Listener) *multiListener {
+	m := &multiListener{
+		listeners: listeners,
+		acceptCh:  make(chan acceptResult, len(listeners)),
+		done:      make(chan struct{}),
 	}
-	if !l.conns.add(conn) {
+	for _, ln := range listeners {
+		go func() {
+			for {
+				conn, err := ln.Accept()
+				select {
+				case m.acceptCh <- acceptResult{conn: conn, err: err}:
+					if err != nil {
+						return
+					}
+				case <-m.done:
+					if conn != nil {
+						_ = conn.Close()
+					}
+					return
+				}
+			}
+		}()
+	}
+	return m
+}
+
+func (m *multiListener) Accept() (net.Conn, error) {
+	select {
+	case res := <-m.acceptCh:
+		return res.conn, res.err
+	case <-m.done:
 		return nil, net.ErrClosed
 	}
-	tc := &trackedConn{Conn: conn, owner: l.conns}
-	if hc, ok := conn.(closeWriter); ok {
-		return &trackedHalfCloseConn{trackedConn: tc, hc: hc}, nil
-	}
-	return tc, nil
 }
 
-func (l *trackedListener) Close() error {
-	err := l.Listener.Close()
-	l.conns.closeAll()
-	return err
+func (m *multiListener) Close() error {
+	var firstErr error
+	m.closeOnce.Do(func() {
+		close(m.done)
+		for _, ln := range m.listeners {
+			if err := ln.Close(); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+	})
+	return firstErr
 }
 
-type trackedConn struct {
-	net.Conn
-	owner *connSet
-}
-
-func (c *trackedConn) Close() error {
-	err := c.Conn.Close()
-	c.owner.remove(c.Conn)
-	return err
-}
-
-type trackedHalfCloseConn struct {
-	*trackedConn
-	hc closeWriter
-}
-
-func (c *trackedHalfCloseConn) CloseWrite() error {
-	return c.hc.CloseWrite()
+func (m *multiListener) Addr() net.Addr {
+	return m.listeners[0].Addr()
 }
