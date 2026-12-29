@@ -10,6 +10,9 @@ import (
 	"github.com/nsgo-dev/nsgo/i18n"
 	mobilelocales "github.com/nsgo-dev/nsgo/mobile/locales"
 	updaterlocales "github.com/nsgo-dev/nsgo/updater/locales"
+	"maps"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -199,24 +202,37 @@ func init() {
 type Messages struct {
 	lang, hc string
 	mark     bool
+	overlay  *i18n.Overlay
 }
 
 // In returns the messages in the catalog's language that suits locale
 // best, as zh-Hant suits zh-TW, else in the source language.
 func In(locale string) Messages { return Messages{lang: Catalog.Match(locale)} }
 
-// For returns the messages in the language the app shows under cx
-// (i18n.Language), their times as the user reads them; a binding that
-// says them follows both as they change.
-func For(cx *core.Scope) Messages {
-	msgs := In(i18n.Language(cx))
-	msgs.hc = cx.Env().LocaleSettings().HourCycle
+// In returns the messages in the catalog's language that suits locale
+// best, keeping msgs's surface overrides and hour cycle.
+func (msgs Messages) In(locale string) Messages {
+	msgs.lang = Catalog.MatchOverlay(msgs.overlay, locale)
 	return msgs
 }
 
+// For returns the messages in the language the app shows under cx
+// (i18n.Language), their times as the user reads them; a binding that
+// says them follows both as they change.
+//
+//go:noinline
+func For(cx *core.Scope) Messages {
+	overlay := Catalog.Overlay(cx)
+	return Messages{
+		lang:    Catalog.MatchFor(cx, i18n.Language(cx)),
+		hc:      cx.Env().LocaleSettings().HourCycle,
+		overlay: overlay,
+	}
+}
+
 // Parameters names the parameters of each message that has some, by
-// its method, for the TSX declarations of the messages
-// (tsx.RegisterMessages).
+// its method, for code that calls the messages by name, such as a
+// binding that declares them to another language.
 var Parameters = map[string][]string{
 	"RunningSummary":     {"running", "total"},
 	"DeleteProxyConfirm": {"name", "addr"},
@@ -232,7 +248,9 @@ type Translation struct {
 	DeleteProxyConfirm func(name string, addr string) string
 }
 
-var supplied = map[string]Translation{}
+var supplyMu sync.Mutex
+
+var supplied atomic.Pointer[map[string]Translation]
 
 // The indexes of the messages without arguments in the tables.
 const (
@@ -306,139 +324,75 @@ var keyOfText = [numTexts]string{
 	"quit",
 }
 
-// textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts(""+
-	"Start All"+
-	"Stop All"+
-	"SOCKS5 Proxies"+
-	"Add"+
-	"New SOCKS5 Proxy"+
-	"Edit SOCKS5 Proxy"+
-	"Delete"+
-	"Delete SOCKS5 Proxy"+
-	"Name"+
-	"e.g. home"+
-	"Listen Address"+
-	"Listen Port"+
-	"e.g. 1080"+
-	"Exit Node tc-addr"+
-	"Save"+
-	"Cancel"+
-	"No SOCKS5 proxies configured. Click \"Add\" to create one."+
-	"Tailcat Exit Node"+
-	"Uses miaupaso local key"+
-	"Copy"+
-	"Enter tc-addr"+
-	"Invalid tc-addr format"+
-	"Starting"+
-	"Running"+
-	"Stopping"+
-	"Failed to start"+
-	"Stopped"+
-	"Open management window"+
-	"Open Config Folder"+
-	"Launch at login"+
-	"Quit",
-	[]uint16{
-		9,
-		8,
-		14,
-		3,
-		16,
-		17,
-		6,
-		19,
-		4,
-		9,
-		14,
-		11,
-		9,
-		17,
-		4,
-		6,
-		56,
-		17,
-		23,
-		4,
-		13,
-		22,
-		8,
-		7,
-		8,
-		15,
-		7,
-		22,
-		18,
-		15,
-		4,
-	})
+// textsEn are the messages without arguments in en, one a line.
+var textsEn = i18n.NewTextLines(`
+Start All
+Stop All
+SOCKS5 Proxies
+Add
+New SOCKS5 Proxy
+Edit SOCKS5 Proxy
+Delete
+Delete SOCKS5 Proxy
+Name
+e.g. home
+Listen Address
+Listen Port
+e.g. 1080
+Exit Node tc-addr
+Save
+Cancel
+No SOCKS5 proxies configured. Click "Add" to create one.
+Tailcat Exit Node
+Uses miaupaso local key
+Copy
+Enter tc-addr
+Invalid tc-addr format
+Starting
+Running
+Stopping
+Failed to start
+Stopped
+Open management window
+Open Config Folder
+Launch at login
+Quit
+`)
 
-// textsZhHant are the messages without arguments in zh-Hant.
-var textsZhHant = i18n.NewTexts(""+
-	"全部啟動"+
-	"全部停止"+
-	"SOCKS5 代理"+
-	"新增"+
-	"新增 SOCKS5 代理"+
-	"編輯 SOCKS5 代理"+
-	"刪除"+
-	"刪除 SOCKS5 代理"+
-	"名稱"+
-	"例如 home"+
-	"監聽位址"+
-	"監聽連接埠"+
-	"例如 1080"+
-	"Exit Node tc-addr"+
-	"儲存"+
-	"取消"+
-	"尚未設定 SOCKS5 代理，點擊「新增」建立。"+
-	"Tailcat Exit Node"+
-	"使用 miaupaso 自建金鑰"+
-	"複製"+
-	"輸入 tc-addr"+
-	"tc-addr 格式無效"+
-	"啟動中"+
-	"執行中"+
-	"停止中"+
-	"啟動失敗"+
-	"已停止"+
-	"開啟管理視窗"+
-	"開啟設定目錄"+
-	"登入時自動啟動"+
-	"結束程式",
-	[]uint16{
-		12,
-		12,
-		13,
-		6,
-		20,
-		20,
-		6,
-		20,
-		6,
-		11,
-		12,
-		15,
-		11,
-		17,
-		6,
-		6,
-		56,
-		17,
-		28,
-		6,
-		14,
-		20,
-		9,
-		9,
-		9,
-		12,
-		9,
-		18,
-		18,
-		21,
-		12,
-	})
+// textsZhHant are the messages without arguments in zh-Hant, one a line.
+var textsZhHant = i18n.NewTextLines(`
+全部啟動
+全部停止
+SOCKS5 代理
+新增
+新增 SOCKS5 代理
+編輯 SOCKS5 代理
+刪除
+刪除 SOCKS5 代理
+名稱
+例如 home
+監聽位址
+監聽連接埠
+例如 1080
+Exit Node tc-addr
+儲存
+取消
+尚未設定 SOCKS5 代理，點擊「新增」建立。
+Tailcat Exit Node
+使用 miaupaso 自建金鑰
+複製
+輸入 tc-addr
+tc-addr 格式無效
+啟動中
+執行中
+停止中
+啟動失敗
+已停止
+開啟管理視窗
+開啟設定目錄
+登入時自動啟動
+結束程式
+`)
 
 // texts returns the messages without arguments in lang, nil for a
 // language the catalog lacks.
@@ -454,19 +408,40 @@ func texts(lang string) *i18n.Texts {
 
 // suppliedTexts are the messages without arguments other packages
 // supply, by language and index.
-var suppliedTexts = map[string]*[numTexts]string{}
+var suppliedTexts atomic.Pointer[map[string]*[numTexts]string]
 
 // text says the message without arguments at i in the language of msgs,
 // else of the languages it falls back to, else of the source.
+//
+//go:noinline
 func (msgs Messages) text(i int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, textsEn.At(i))
 	}
+	st := suppliedTexts.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if t := suppliedTexts[lang]; t != nil && t[i] != "" {
-			return t[i]
-		}
-		if lang == "" {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if s, ok := msgs.overlay.Text(lang, keyOfText[i]); ok {
+					return s
+				}
+			}
+			if st != nil {
+				if t := (*st)[lang]; t != nil && t[i] != "" {
+					return t[i]
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if s, ok := msgs.overlay.Text(Source, keyOfText[i]); ok {
+					return s
+				}
+			}
+			if st != nil {
+				if t := (*st)[Source]; t != nil && t[i] != "" {
+					return t[i]
+				}
+			}
 			return textsEn.At(i)
 		}
 		if t := texts(lang); t != nil {
@@ -477,30 +452,61 @@ func (msgs Messages) text(i int) string {
 	}
 }
 
+// textFor says the message without arguments at i in the language the app
+// shows under cx.
+//
+//go:noinline
+func textFor(cx *core.Scope, i int) string {
+	overlay := Catalog.Overlay(cx)
+	return Messages{lang: Catalog.MatchFor(cx, i18n.Language(cx)), overlay: overlay}.text(i)
+}
+
+// Register the catalog's message schema for runtime partial merges.
+func init() {
+	Catalog.Define(keyOfText[:],
+		i18n.MessageSpec{Key: "runningSummary", Params: []i18n.Param{{Name: "running", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "deleteProxyConfirm", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "addr", Kind: i18n.ParamString}}},
+	)
+}
+
 // Supply adds the messages t has in lang to the catalog, over its own.
 // nsgo writes the calls, in the package that supplies them, which runs
 // them as it initializes.
 func Supply(lang string, t Translation) {
+	supplyMu.Lock()
+	defer supplyMu.Unlock()
 	if len(t.Texts) > 0 {
-		st := suppliedTexts[lang]
-		if st == nil {
-			st = new([numTexts]string)
-			suppliedTexts[lang] = st
+		next := map[string]*[numTexts]string{}
+		if old := suppliedTexts.Load(); old != nil {
+			next = make(map[string]*[numTexts]string, len(*old)+1)
+			maps.Copy(next, *old)
+		}
+		var st [numTexts]string
+		if prev := next[lang]; prev != nil {
+			st = *prev
 		}
 		for i, key := range keyOfText {
 			if s, ok := t.Texts[key]; ok {
 				st[i] = s
 			}
 		}
+		next[lang] = &st
+		suppliedTexts.Store(&next)
 	}
-	s := supplied[lang]
+	next := map[string]Translation{}
+	if old := supplied.Load(); old != nil {
+		next = make(map[string]Translation, len(*old)+1)
+		maps.Copy(next, *old)
+	}
+	s := next[lang]
 	if t.RunningSummary != nil {
 		s.RunningSummary = t.RunningSummary
 	}
 	if t.DeleteProxyConfirm != nil {
 		s.DeleteProxyConfirm = t.DeleteProxyConfirm
 	}
-	supplied[lang] = s
+	next[lang] = s
+	supplied.Store(&next)
 	Catalog.Add(lang)
 }
 
@@ -524,9 +530,30 @@ func (msgs Messages) RunningSummary(running string, total string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RunningSummary(running, total))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].RunningSummary; f != nil {
-			return f(running, total)
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "runningSummary", running, total); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RunningSummary; f != nil {
+					return f(running, total)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "runningSummary", running, total); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RunningSummary; f != nil {
+					return f(running, total)
+				}
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -539,56 +566,56 @@ func (msgs Messages) RunningSummary(running string, total string) string {
 
 // StartAll says "Start All"
 // in the language the app shows under cx.
-func StartAll(cx *core.Scope) string { return For(cx).StartAll() }
+func StartAll(cx *core.Scope) string { return textFor(cx, textStartAll) }
 
 // StartAll is the package's StartAll in the language of msgs.
 func (msgs Messages) StartAll() string { return msgs.text(textStartAll) }
 
 // StopAll says "Stop All"
 // in the language the app shows under cx.
-func StopAll(cx *core.Scope) string { return For(cx).StopAll() }
+func StopAll(cx *core.Scope) string { return textFor(cx, textStopAll) }
 
 // StopAll is the package's StopAll in the language of msgs.
 func (msgs Messages) StopAll() string { return msgs.text(textStopAll) }
 
 // SocksSection says "SOCKS5 Proxies"
 // in the language the app shows under cx.
-func SocksSection(cx *core.Scope) string { return For(cx).SocksSection() }
+func SocksSection(cx *core.Scope) string { return textFor(cx, textSocksSection) }
 
 // SocksSection is the package's SocksSection in the language of msgs.
 func (msgs Messages) SocksSection() string { return msgs.text(textSocksSection) }
 
 // AddProxy says "Add"
 // in the language the app shows under cx.
-func AddProxy(cx *core.Scope) string { return For(cx).AddProxy() }
+func AddProxy(cx *core.Scope) string { return textFor(cx, textAddProxy) }
 
 // AddProxy is the package's AddProxy in the language of msgs.
 func (msgs Messages) AddProxy() string { return msgs.text(textAddProxy) }
 
 // NewProxy says "New SOCKS5 Proxy"
 // in the language the app shows under cx.
-func NewProxy(cx *core.Scope) string { return For(cx).NewProxy() }
+func NewProxy(cx *core.Scope) string { return textFor(cx, textNewProxy) }
 
 // NewProxy is the package's NewProxy in the language of msgs.
 func (msgs Messages) NewProxy() string { return msgs.text(textNewProxy) }
 
 // EditProxy says "Edit SOCKS5 Proxy"
 // in the language the app shows under cx.
-func EditProxy(cx *core.Scope) string { return For(cx).EditProxy() }
+func EditProxy(cx *core.Scope) string { return textFor(cx, textEditProxy) }
 
 // EditProxy is the package's EditProxy in the language of msgs.
 func (msgs Messages) EditProxy() string { return msgs.text(textEditProxy) }
 
 // DeleteProxy says "Delete"
 // in the language the app shows under cx.
-func DeleteProxy(cx *core.Scope) string { return For(cx).DeleteProxy() }
+func DeleteProxy(cx *core.Scope) string { return textFor(cx, textDeleteProxy) }
 
 // DeleteProxy is the package's DeleteProxy in the language of msgs.
 func (msgs Messages) DeleteProxy() string { return msgs.text(textDeleteProxy) }
 
 // DeleteProxyTitle says "Delete SOCKS5 Proxy"
 // in the language the app shows under cx.
-func DeleteProxyTitle(cx *core.Scope) string { return For(cx).DeleteProxyTitle() }
+func DeleteProxyTitle(cx *core.Scope) string { return textFor(cx, textDeleteProxyTitle) }
 
 // DeleteProxyTitle is the package's DeleteProxyTitle in the language of msgs.
 func (msgs Messages) DeleteProxyTitle() string { return msgs.text(textDeleteProxyTitle) }
@@ -604,9 +631,30 @@ func (msgs Messages) DeleteProxyConfirm(name string, addr string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DeleteProxyConfirm(name, addr))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DeleteProxyConfirm; f != nil {
-			return f(name, addr)
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "deleteProxyConfirm", name, addr); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DeleteProxyConfirm; f != nil {
+					return f(name, addr)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "deleteProxyConfirm", name, addr); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DeleteProxyConfirm; f != nil {
+					return f(name, addr)
+				}
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -619,161 +667,161 @@ func (msgs Messages) DeleteProxyConfirm(name string, addr string) string {
 
 // ProxyName says "Name"
 // in the language the app shows under cx.
-func ProxyName(cx *core.Scope) string { return For(cx).ProxyName() }
+func ProxyName(cx *core.Scope) string { return textFor(cx, textProxyName) }
 
 // ProxyName is the package's ProxyName in the language of msgs.
 func (msgs Messages) ProxyName() string { return msgs.text(textProxyName) }
 
 // ProxyNamePlaceholder says "e.g. home"
 // in the language the app shows under cx.
-func ProxyNamePlaceholder(cx *core.Scope) string { return For(cx).ProxyNamePlaceholder() }
+func ProxyNamePlaceholder(cx *core.Scope) string { return textFor(cx, textProxyNamePlaceholder) }
 
 // ProxyNamePlaceholder is the package's ProxyNamePlaceholder in the language of msgs.
 func (msgs Messages) ProxyNamePlaceholder() string { return msgs.text(textProxyNamePlaceholder) }
 
 // ListenAddr says "Listen Address"
 // in the language the app shows under cx.
-func ListenAddr(cx *core.Scope) string { return For(cx).ListenAddr() }
+func ListenAddr(cx *core.Scope) string { return textFor(cx, textListenAddr) }
 
 // ListenAddr is the package's ListenAddr in the language of msgs.
 func (msgs Messages) ListenAddr() string { return msgs.text(textListenAddr) }
 
 // ListenPort says "Listen Port"
 // in the language the app shows under cx.
-func ListenPort(cx *core.Scope) string { return For(cx).ListenPort() }
+func ListenPort(cx *core.Scope) string { return textFor(cx, textListenPort) }
 
 // ListenPort is the package's ListenPort in the language of msgs.
 func (msgs Messages) ListenPort() string { return msgs.text(textListenPort) }
 
 // ListenPortPlaceholder says "e.g. 1080"
 // in the language the app shows under cx.
-func ListenPortPlaceholder(cx *core.Scope) string { return For(cx).ListenPortPlaceholder() }
+func ListenPortPlaceholder(cx *core.Scope) string { return textFor(cx, textListenPortPlaceholder) }
 
 // ListenPortPlaceholder is the package's ListenPortPlaceholder in the language of msgs.
 func (msgs Messages) ListenPortPlaceholder() string { return msgs.text(textListenPortPlaceholder) }
 
 // TcAddrLabel says "Exit Node tc-addr"
 // in the language the app shows under cx.
-func TcAddrLabel(cx *core.Scope) string { return For(cx).TcAddrLabel() }
+func TcAddrLabel(cx *core.Scope) string { return textFor(cx, textTcAddrLabel) }
 
 // TcAddrLabel is the package's TcAddrLabel in the language of msgs.
 func (msgs Messages) TcAddrLabel() string { return msgs.text(textTcAddrLabel) }
 
 // Save says "Save"
 // in the language the app shows under cx.
-func Save(cx *core.Scope) string { return For(cx).Save() }
+func Save(cx *core.Scope) string { return textFor(cx, textSave) }
 
 // Save is the package's Save in the language of msgs.
 func (msgs Messages) Save() string { return msgs.text(textSave) }
 
 // Cancel says "Cancel"
 // in the language the app shows under cx.
-func Cancel(cx *core.Scope) string { return For(cx).Cancel() }
+func Cancel(cx *core.Scope) string { return textFor(cx, textCancel) }
 
 // Cancel is the package's Cancel in the language of msgs.
 func (msgs Messages) Cancel() string { return msgs.text(textCancel) }
 
 // EmptyProxiesHint says "No SOCKS5 proxies configured. Click \"Add\" to create one."
 // in the language the app shows under cx.
-func EmptyProxiesHint(cx *core.Scope) string { return For(cx).EmptyProxiesHint() }
+func EmptyProxiesHint(cx *core.Scope) string { return textFor(cx, textEmptyProxiesHint) }
 
 // EmptyProxiesHint is the package's EmptyProxiesHint in the language of msgs.
 func (msgs Messages) EmptyProxiesHint() string { return msgs.text(textEmptyProxiesHint) }
 
 // ExitNode says "Tailcat Exit Node"
 // in the language the app shows under cx.
-func ExitNode(cx *core.Scope) string { return For(cx).ExitNode() }
+func ExitNode(cx *core.Scope) string { return textFor(cx, textExitNode) }
 
 // ExitNode is the package's ExitNode in the language of msgs.
 func (msgs Messages) ExitNode() string { return msgs.text(textExitNode) }
 
 // SelfKey says "Uses miaupaso local key"
 // in the language the app shows under cx.
-func SelfKey(cx *core.Scope) string { return For(cx).SelfKey() }
+func SelfKey(cx *core.Scope) string { return textFor(cx, textSelfKey) }
 
 // SelfKey is the package's SelfKey in the language of msgs.
 func (msgs Messages) SelfKey() string { return msgs.text(textSelfKey) }
 
 // CopyAddress says "Copy"
 // in the language the app shows under cx.
-func CopyAddress(cx *core.Scope) string { return For(cx).CopyAddress() }
+func CopyAddress(cx *core.Scope) string { return textFor(cx, textCopyAddress) }
 
 // CopyAddress is the package's CopyAddress in the language of msgs.
 func (msgs Messages) CopyAddress() string { return msgs.text(textCopyAddress) }
 
 // TcAddrPlaceholder says "Enter tc-addr"
 // in the language the app shows under cx.
-func TcAddrPlaceholder(cx *core.Scope) string { return For(cx).TcAddrPlaceholder() }
+func TcAddrPlaceholder(cx *core.Scope) string { return textFor(cx, textTcAddrPlaceholder) }
 
 // TcAddrPlaceholder is the package's TcAddrPlaceholder in the language of msgs.
 func (msgs Messages) TcAddrPlaceholder() string { return msgs.text(textTcAddrPlaceholder) }
 
 // TcAddrInvalid says "Invalid tc-addr format"
 // in the language the app shows under cx.
-func TcAddrInvalid(cx *core.Scope) string { return For(cx).TcAddrInvalid() }
+func TcAddrInvalid(cx *core.Scope) string { return textFor(cx, textTcAddrInvalid) }
 
 // TcAddrInvalid is the package's TcAddrInvalid in the language of msgs.
 func (msgs Messages) TcAddrInvalid() string { return msgs.text(textTcAddrInvalid) }
 
 // StatusStarting says "Starting"
 // in the language the app shows under cx.
-func StatusStarting(cx *core.Scope) string { return For(cx).StatusStarting() }
+func StatusStarting(cx *core.Scope) string { return textFor(cx, textStatusStarting) }
 
 // StatusStarting is the package's StatusStarting in the language of msgs.
 func (msgs Messages) StatusStarting() string { return msgs.text(textStatusStarting) }
 
 // StatusRunning says "Running"
 // in the language the app shows under cx.
-func StatusRunning(cx *core.Scope) string { return For(cx).StatusRunning() }
+func StatusRunning(cx *core.Scope) string { return textFor(cx, textStatusRunning) }
 
 // StatusRunning is the package's StatusRunning in the language of msgs.
 func (msgs Messages) StatusRunning() string { return msgs.text(textStatusRunning) }
 
 // StatusStopping says "Stopping"
 // in the language the app shows under cx.
-func StatusStopping(cx *core.Scope) string { return For(cx).StatusStopping() }
+func StatusStopping(cx *core.Scope) string { return textFor(cx, textStatusStopping) }
 
 // StatusStopping is the package's StatusStopping in the language of msgs.
 func (msgs Messages) StatusStopping() string { return msgs.text(textStatusStopping) }
 
 // StatusFailed says "Failed to start"
 // in the language the app shows under cx.
-func StatusFailed(cx *core.Scope) string { return For(cx).StatusFailed() }
+func StatusFailed(cx *core.Scope) string { return textFor(cx, textStatusFailed) }
 
 // StatusFailed is the package's StatusFailed in the language of msgs.
 func (msgs Messages) StatusFailed() string { return msgs.text(textStatusFailed) }
 
 // StatusStopped says "Stopped"
 // in the language the app shows under cx.
-func StatusStopped(cx *core.Scope) string { return For(cx).StatusStopped() }
+func StatusStopped(cx *core.Scope) string { return textFor(cx, textStatusStopped) }
 
 // StatusStopped is the package's StatusStopped in the language of msgs.
 func (msgs Messages) StatusStopped() string { return msgs.text(textStatusStopped) }
 
 // OpenWindow says "Open management window"
 // in the language the app shows under cx.
-func OpenWindow(cx *core.Scope) string { return For(cx).OpenWindow() }
+func OpenWindow(cx *core.Scope) string { return textFor(cx, textOpenWindow) }
 
 // OpenWindow is the package's OpenWindow in the language of msgs.
 func (msgs Messages) OpenWindow() string { return msgs.text(textOpenWindow) }
 
 // OpenConfigDir says "Open Config Folder"
 // in the language the app shows under cx.
-func OpenConfigDir(cx *core.Scope) string { return For(cx).OpenConfigDir() }
+func OpenConfigDir(cx *core.Scope) string { return textFor(cx, textOpenConfigDir) }
 
 // OpenConfigDir is the package's OpenConfigDir in the language of msgs.
 func (msgs Messages) OpenConfigDir() string { return msgs.text(textOpenConfigDir) }
 
 // LaunchAtLogin says "Launch at login"
 // in the language the app shows under cx.
-func LaunchAtLogin(cx *core.Scope) string { return For(cx).LaunchAtLogin() }
+func LaunchAtLogin(cx *core.Scope) string { return textFor(cx, textLaunchAtLogin) }
 
 // LaunchAtLogin is the package's LaunchAtLogin in the language of msgs.
 func (msgs Messages) LaunchAtLogin() string { return msgs.text(textLaunchAtLogin) }
 
 // Quit says "Quit"
 // in the language the app shows under cx.
-func Quit(cx *core.Scope) string { return For(cx).Quit() }
+func Quit(cx *core.Scope) string { return textFor(cx, textQuit) }
 
 // Quit is the package's Quit in the language of msgs.
 func (msgs Messages) Quit() string { return msgs.text(textQuit) }

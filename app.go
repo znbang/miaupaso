@@ -389,9 +389,8 @@ func deleteProxyAlert(cx *core.Scope, manager *serviceManager, deleteOpen *core.
 			},
 			{
 				Text:    locales.DeleteProxy(cx),
-				Variant: ui.ButtonPrimary,
+				Variant: ui.ButtonDanger,
 				Role:    core.AlertDestructive,
-				Color:   ui.ColorsOf(cx).Danger,
 				OnPress: func() {
 					if err := manager.deleteSocks(deleteTarget.Get().ID); err != nil {
 						socksErr.Set(err.Error())

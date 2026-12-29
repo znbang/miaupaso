@@ -7,7 +7,7 @@ TARGET ?= windows_x64
 INSTALL_DIR ?= C:\winapp\bin
 
 build:
-	go tool nsgo build -target $(TARGET) -installers=false
+	go tool nsgo build -target $(TARGET)
 
 install: build
 	if not exist "$(INSTALL_DIR)" mkdir "$(INSTALL_DIR)"
